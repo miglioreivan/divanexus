@@ -28,6 +28,10 @@ export default function University() {
     const [showExamForm, setShowExamForm] = useState(false);
     const [activeMenuId, setActiveMenuId] = useState(null); // Track active kebab menu
 
+    // Subject State (Search & Edit)
+    const [subjectSearch, setSubjectSearch] = useState('');
+    const [editingSubject, setEditingSubject] = useState(null);
+
     // Form States
     const [newSubName, setNewSubName] = useState('');
     const [newSubCfu, setNewSubCfu] = useState('');
@@ -143,17 +147,49 @@ export default function University() {
     };
 
     // Subjects
-    const addSubject = (e) => {
+    const handleSubjectSubmit = (e) => {
         e.preventDefault();
-        const newSub = { id: Date.now(), name: newSubName, cfu: parseInt(newSubCfu), prof: newSubProf };
-        const newData = { ...uniData, subjects: [...(uniData.subjects || []), newSub] };
-        setUniData(newData);
-        saveToCloud(newData);
-        setNewSubName(''); setNewSubCfu(''); setNewSubProf('');
+        const cfuVal = parseInt(newSubCfu, 10);
+        if (editingSubject) {
+            // Edit existing subject
+            const updatedSubjects = (uniData.subjects || []).map(s =>
+                s.id === editingSubject.id
+                    ? { ...s, name: newSubName.trim(), cfu: cfuVal, prof: newSubProf.trim() }
+                    : s
+            );
+            const newData = { ...uniData, subjects: updatedSubjects };
+            setUniData(newData);
+            saveToCloud(newData);
+            cancelSubjectEdit();
+        } else {
+            // Add new subject
+            const newSub = { id: Date.now(), name: newSubName.trim(), cfu: cfuVal, prof: newSubProf.trim() };
+            const newData = { ...uniData, subjects: [...(uniData.subjects || []), newSub] };
+            setUniData(newData);
+            saveToCloud(newData);
+            setNewSubName(''); setNewSubCfu(''); setNewSubProf('');
+        }
+    };
+
+    const startEditSubject = (subject) => {
+        setEditingSubject(subject);
+        setNewSubName(subject.name || '');
+        setNewSubCfu(subject.cfu ? String(subject.cfu) : '');
+        setNewSubProf(subject.prof || '');
+    };
+
+    const cancelSubjectEdit = () => {
+        setEditingSubject(null);
+        setNewSubName('');
+        setNewSubCfu('');
+        setNewSubProf('');
     };
 
     const deleteSubject = (id) => {
-        if (confirm("Eliminare?")) {
+        if (confirm("Eliminare questa materia?")) {
+            if (editingSubject?.id === id) {
+                cancelSubjectEdit();
+            }
             const newData = { ...uniData, subjects: uniData.subjects.filter(s => s.id !== id) };
             setUniData(newData);
             saveToCloud(newData);
@@ -323,6 +359,26 @@ export default function University() {
 
     const stats = useMemo(() => getStats(isGuestView ? guestData : uniData), [uniData, guestData, isGuestView]);
 
+    // Filtered subjects for search in Catalog
+    const filteredSubjects = useMemo(() => {
+        const query = subjectSearch.trim().toLowerCase();
+        if (!query) return uniData.subjects || [];
+        return (uniData.subjects || []).filter(s =>
+            s.name?.toLowerCase().includes(query) ||
+            s.prof?.toLowerCase().includes(query) ||
+            String(s.cfu || '').includes(query)
+        );
+    }, [uniData.subjects, subjectSearch]);
+
+    // Sorted exams: newest first
+    const sortedGuestExams = useMemo(() => {
+        return [...(guestData?.exams || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
+    }, [guestData?.exams]);
+
+    const sortedUserExams = useMemo(() => {
+        return [...(uniData?.exams || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
+    }, [uniData?.exams]);
+
     if (loading || (dataLoading && !isGuestView)) return null;
 
     if (isGuestView) {
@@ -383,7 +439,7 @@ export default function University() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-white/5">
-                                        {guestData?.exams?.map(e => {
+                                        {sortedGuestExams.map(e => {
                                             const s = guestData.subjects?.find(sub => sub.id === e.subjectId);
                                             return (
                                                 <tr key={e.id} className="hover:bg-white/5">
@@ -637,7 +693,7 @@ export default function University() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-white/5">
-                                    {uniData.exams?.map(e => {
+                                    {sortedUserExams.map(e => {
                                         const s = uniData.subjects?.find(sub => sub.id === e.subjectId);
                                         return (
                                             <tr key={e.id} className="hover:bg-white/5 relative">
@@ -669,6 +725,13 @@ export default function University() {
                                             </tr>
                                         );
                                     })}
+                                    {!sortedUserExams.length && (
+                                        <tr>
+                                            <td colSpan={5} className="px-4 py-6 text-center text-textMuted text-xs">
+                                                Nessun esame registrato
+                                            </td>
+                                        </tr>
+                                    )}
                                 </tbody>
                             </table>
                         </div>
@@ -693,27 +756,162 @@ export default function University() {
             {/* SUBJECT MODAL */}
             {isSubjectModalOpen && (
                 <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-cardDark w-full max-w-md rounded-2xl border border-white/10 shadow-2xl p-6 relative flex flex-col max-h-[80vh]">
+                    <div className="bg-cardDark w-full max-w-lg rounded-2xl border border-white/10 shadow-2xl p-6 relative flex flex-col max-h-[85vh]">
                         <div className="flex justify-between items-center mb-4 border-b border-white/5 pb-4">
-                            <h3 className="text-lg font-bold text-white">Catalogo Materie</h3>
-                            <button onClick={() => setIsSubjectModalOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-textMuted">✕</button>
-                        </div>
-                        <form onSubmit={addSubject} className="mb-4 space-y-3">
-                            <div className="grid grid-cols-4 gap-2">
-                                <div className="col-span-3"><input type="text" value={newSubName} onChange={e => setNewSubName(e.target.value)} placeholder="Nome Materia" required className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-accent" /></div>
-                                <div className="col-span-1"><input type="number" value={newSubCfu} onChange={e => setNewSubCfu(e.target.value)} placeholder="CFU" min="1" required className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-accent" /></div>
+                            <div>
+                                <h3 className="text-lg font-bold text-white">Catalogo Materie</h3>
+                                <p className="text-[11px] text-textMuted">Gestisci, cerca e modifica le materie del tuo corso</p>
                             </div>
-                            <input type="text" value={newSubProf} onChange={e => setNewSubProf(e.target.value)} placeholder="Docente" className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-accent" />
-                            <button type="submit" className="w-full py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white">Aggiungi al Catalogo</button>
-                        </form>
-                        <div className="flex-grow overflow-y-auto space-y-2 pr-2">
-                            {uniData.subjects?.map(s => (
-                                <div key={s.id} className="flex justify-between items-center bg-white/5 p-3 rounded-lg border border-white/5 mb-2">
-                                    <div><div className="text-sm font-bold text-white flex gap-2 items-center">{s.name} <span className="text-[10px] bg-white/10 px-1 rounded">{s.cfu} CFU</span></div><div className="text-xs text-textMuted">{s.prof}</div></div>
-                                    <button onClick={() => deleteSubject(s.id)} className="text-textMuted hover:text-red-400">🗑️</button>
+                            <button onClick={() => { setIsSubjectModalOpen(false); cancelSubjectEdit(); }} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-textMuted">✕</button>
+                        </div>
+
+                        {/* Search Bar */}
+                        <div className="mb-4">
+                            <div className="relative">
+                                <span className="absolute left-3 top-2.5 text-xs text-textMuted">🔍</span>
+                                <input
+                                    type="text"
+                                    value={subjectSearch}
+                                    onChange={e => setSubjectSearch(e.target.value)}
+                                    placeholder="Cerca materia per nome, docente o CFU..."
+                                    className="w-full bg-bgApp border border-white/10 rounded-lg pl-9 pr-8 py-2 text-white text-xs focus:outline-none focus:border-accent transition-colors"
+                                />
+                                {subjectSearch && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSubjectSearch('')}
+                                        className="absolute right-2.5 top-2 text-xs text-textMuted hover:text-white"
+                                    >
+                                        ✕
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Add / Edit Form */}
+                        <form onSubmit={handleSubjectSubmit} className="mb-4 p-3 bg-white/5 rounded-xl border border-white/10 space-y-3">
+                            <div className="flex justify-between items-center">
+                                <span className="text-[11px] font-bold text-white uppercase tracking-wider">
+                                    {editingSubject ? '✏️ Modifica Materia' : '➕ Nuova Materia'}
+                                </span>
+                                {editingSubject && (
+                                    <button
+                                        type="button"
+                                        onClick={cancelSubjectEdit}
+                                        className="text-[10px] text-textMuted hover:text-white underline"
+                                    >
+                                        Annulla Modifica
+                                    </button>
+                                )}
+                            </div>
+                            <div className="grid grid-cols-4 gap-2">
+                                <div className="col-span-3">
+                                    <input
+                                        type="text"
+                                        value={newSubName}
+                                        onChange={e => setNewSubName(e.target.value)}
+                                        placeholder="Nome Materia"
+                                        required
+                                        className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-accent"
+                                    />
                                 </div>
-                            ))}
-                            {!uniData.subjects?.length && <p className="text-center text-xs text-textMuted">Vuoto</p>}
+                                <div className="col-span-1">
+                                    <input
+                                        type="number"
+                                        value={newSubCfu}
+                                        onChange={e => setNewSubCfu(e.target.value)}
+                                        placeholder="CFU"
+                                        min="1"
+                                        max="60"
+                                        required
+                                        className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-accent"
+                                    />
+                                </div>
+                            </div>
+                            <input
+                                type="text"
+                                value={newSubProf}
+                                onChange={e => setNewSubProf(e.target.value)}
+                                placeholder="Docente (Opzionale)"
+                                className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-accent"
+                            />
+                            <div className="flex gap-2">
+                                {editingSubject && (
+                                    <button
+                                        type="button"
+                                        onClick={cancelSubjectEdit}
+                                        className="flex-1 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-textMuted hover:text-white transition-colors"
+                                    >
+                                        Annulla
+                                    </button>
+                                )}
+                                <button
+                                    type="submit"
+                                    className={`py-2 rounded-lg text-xs font-bold transition-colors ${
+                                        editingSubject
+                                            ? 'flex-1 bg-accent hover:bg-accentHover text-white'
+                                            : 'w-full bg-white/5 hover:bg-white/10 border border-white/10 text-white'
+                                    }`}
+                                >
+                                    {editingSubject ? 'Salva Modifiche' : 'Aggiungi al Catalogo'}
+                                </button>
+                            </div>
+                        </form>
+
+                        {/* Subjects List */}
+                        <div className="flex-grow overflow-y-auto space-y-2 pr-1 min-h-[140px]">
+                            {filteredSubjects.map(s => {
+                                const isCurrentEditing = editingSubject?.id === s.id;
+                                return (
+                                    <div
+                                        key={s.id}
+                                        className={`flex justify-between items-center p-3 rounded-lg border transition-colors ${
+                                            isCurrentEditing
+                                                ? 'bg-accent/10 border-accent/40'
+                                                : 'bg-white/5 hover:bg-white/10 border-white/5'
+                                        }`}
+                                    >
+                                        <div className="min-w-0 pr-2">
+                                            <div className="text-xs font-bold text-white flex gap-2 items-center flex-wrap">
+                                                <span className="truncate">{s.name}</span>
+                                                <span className="text-[10px] bg-white/10 px-1.5 py-0.5 rounded font-mono text-accent">
+                                                    {s.cfu} CFU
+                                                </span>
+                                            </div>
+                                            <div className="text-[11px] text-textMuted truncate mt-0.5">
+                                                {s.prof || 'Nessun docente'}
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => startEditSubject(s)}
+                                                className={`p-1.5 rounded-lg text-xs transition-colors ${
+                                                    isCurrentEditing
+                                                        ? 'bg-accent text-white'
+                                                        : 'text-textMuted hover:text-white hover:bg-white/10'
+                                                }`}
+                                                title="Modifica Materia"
+                                            >
+                                                ✏️
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => deleteSubject(s.id)}
+                                                className="p-1.5 rounded-lg text-xs text-textMuted hover:text-red-400 hover:bg-white/10 transition-colors"
+                                                title="Elimina Materia"
+                                            >
+                                                🗑️
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                            {!filteredSubjects.length && (
+                                <p className="text-center text-xs text-textMuted py-6">
+                                    {subjectSearch ? 'Nessuna materia trovata per la ricerca' : 'Nessuna materia presente nel catalogo'}
+                                </p>
+                            )}
                         </div>
                     </div>
                 </div>
