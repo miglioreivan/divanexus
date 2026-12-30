@@ -1,7 +1,8 @@
+import { directoryRows, loadAccounts } from '../directory';
 import { notify, ask } from '../feedback';
 import { Heading, Metric } from '../Widgets';
 import { Topbar } from '../Brand';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, initializeAuth, inMemoryPersistence } from 'firebase/auth';
 import { collection, doc, setDoc, deleteDoc, updateDoc, onSnapshot } from 'firebase/firestore';
@@ -9,8 +10,41 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { auth, db, app as firebaseApp } from '../firebase';
 import { AVAILABLE_APPS, ADMIN_UID } from '../constants';
 
+const directoryEnabled = import.meta.env.VITE_AUTH_DIRECTORY === 'true';
+
 export default function AdminPage() {
-    const [users, setUsers] = useState([]);
+    const [profiles, setProfiles] = useState(null);
+    const [accounts, setAccounts] = useState(null);
+    const [directoryError, setDirectoryError] = useState('');
+    const [profileError, setProfileError] = useState('');
+    const [refresh, setRefresh] = useState(0);
+    const users = useMemo(() => directoryRows(profiles, accounts, ADMIN_UID), [profiles, accounts]);
+    const loading = directoryEnabled && !accounts && !directoryError;
+
+    useEffect(() => {
+        if (!directoryEnabled) return;
+        let cancelled = false;
+        async function fetchAccounts() {
+            const { getFunctions, httpsCallable } = await import('firebase/functions');
+            if (cancelled) return;
+            const call = httpsCallable(getFunctions(firebaseApp, 'europe-west1'), 'listAdminUsers', { timeout: 15000 });
+            const rows = await loadAccounts(call, () => cancelled);
+            if (!cancelled) setAccounts(rows);
+        }
+        fetchAccounts().catch(error => {
+            if (!cancelled) setDirectoryError(error.code === 'functions/permission-denied'
+                ? 'Accesso a Firebase Authentication negato. Verifica l’UID amministratore.'
+                : 'Elenco Authentication non disponibile. Verifica la funzione listAdminUsers e la connessione.');
+        });
+        return () => { cancelled = true; };
+    }, [refresh]);
+
+    function reload() {
+        setDirectoryError('');
+        setProfileError('');
+        setAccounts(null);
+        setRefresh(previous => previous + 1);
+    }
     const [requests, setRequests] = useState([]);
     const pendingCount = requests.length;
 
@@ -27,20 +61,27 @@ export default function AdminPage() {
     const [editAllowedApps, setEditAllowedApps] = useState([]);
 
     useEffect(() => {
-        const stopUsers = onSnapshot(collection(db, 'users'), snap => {
-            setUsers(snap.docs.map(d => ({ ...d.data(), uid: d.id })));
-        }, () => setStatusMsg({ text: 'Lista utenti non disponibile.', type: 'text-red-500' }));
+        const stopUsers = onSnapshot(collection(db, 'users'), { includeMetadataChanges: true }, snap => {
+            setProfiles(snap.docs.map(d => ({ uid: d.id, email: d.get('email'), allowedApps: d.get('allowedApps') })));
+            setProfileError(snap.metadata.fromCache ? 'Dati Firestore locali, in attesa di sincronizzazione.' : '');
+        }, error => {
+            setProfiles(null);
+            setProfileError(error.code === 'permission-denied'
+                ? 'Elenco Firestore negato. Controlla l’UID admin e le regole pubblicate.'
+                : 'Dati di accesso Firestore non disponibili.');
+        });
         const stopRequests = onSnapshot(collection(db, 'registration_requests'), snap => {
             setRequests(snap.docs.map(d => ({ ...d.data(), id: d.id })));
         }, () => setStatusMsg({ text: 'Richieste non disponibili.', type: 'text-red-500' }));
         return () => { stopUsers(); stopRequests(); };
-    }, []);
+    }, [refresh]);
 
     const createAccount = async (email, password) => {
         const secondary = initializeApp(firebaseApp.options, crypto.randomUUID());
         try {
             const secondaryAuth = initializeAuth(secondary, { persistence: inMemoryPersistence });
             const { user } = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+            if (directoryEnabled) reload();
             await setDoc(doc(db, 'users', user.uid), {
                 email, role: 'user', allowedApps: ['profile'], createdAt: new Date()
             });
@@ -129,7 +170,7 @@ export default function AdminPage() {
                 <div className="admin-summary">
                     <Heading page icon="admin">Amministrazione</Heading>
                     <Metric label="Richieste" value={pendingCount} />
-                    <Metric label="Utenti" value={users.length} />
+                    <Metric label={directoryEnabled ? "Iscritti" : "Utenti Firestore"} value={(directoryEnabled ? accounts : profiles)?.length ?? "—"} />
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -188,7 +229,14 @@ export default function AdminPage() {
 
                         {/* Users List */}
                         <div className="bento-card p-6 bg-cardDark">
-                            <Heading icon="profile">Utenti</Heading>
+                            <div className="widget-row">
+                                <Heading icon="profile">Utenti</Heading>
+                                <div className="widget-actions"><button disabled={loading} onClick={reload}>Aggiorna</button></div>
+                            </div>
+                            {!directoryEnabled && <p className="text-sm text-textMuted mb-3">Solo utenti presenti in Firestore. Gli account registrati esclusivamente in Authentication non sono inclusi.</p>}
+                            {loading && <p role="status">Caricamento iscritti…</p>}
+                            {directoryError && <p role="alert">{directoryError} Elenco parziale.</p>}
+                            {profileError && <p role="alert">{profileError}</p>}
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-sm text-textMuted">
                                     <thead className="text-xs uppercase bg-white/5 text-white">
@@ -199,16 +247,20 @@ export default function AdminPage() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-white/5">
-                                        {users.length === 0 ? <tr><td colSpan="3" className="text-center py-4">Nessun utente.</td></tr> : users.map(u => {
+                                        {users.length === 0 ? <tr><td colSpan="3" className="text-center py-4">{(!directoryEnabled || accounts) && profiles && !profileError ? 'Nessun utente.' : 'In attesa dei dati'}</td></tr> : users.map(u => {
                                             const isMe = u.uid === ADMIN_UID;
+                                            const resetEmail = directoryEnabled ? u.authEmail : u.email;
                                             return (
                                                 <tr key={u.uid} className="hover:bg-white/5 transition-colors">
-                                                    <td className="px-4 py-3 font-medium text-white">{u.email || 'N/A'} {isMe && <span className="text-[10px] bg-white/10 px-1 rounded ml-1">TU</span>}</td>
+                                                    <td className="px-4 py-3 font-medium text-white">{u.email || 'Email non disponibile'} {isMe && <span className="text-[10px] bg-white/10 px-1 rounded ml-1">TU</span>}
+                                                        {u.authEmail && u.email !== u.authEmail && <small className="block">Login · {u.authEmail}</small>}
+                                                        <small className="block text-textMuted">{u.status}</small>
+                                                    </td>
                                                     <td className="px-4 py-3 text-xs font-mono text-textMuted truncate max-w-[100px]" title={u.uid}>{u.uid}</td>
                                                     <td className="px-4 py-3 text-right flex justify-end gap-2">
-                                                        <button onClick={() => resetPwd(u.email)} className="p-1.5 rounded hover:bg-white/10 text-textMuted hover:text-white" title="Reset Password">🔑</button>
-                                                        <button onClick={() => openEditModal(u)} className="p-1.5 rounded hover:bg-white/10 text-textMuted hover:text-white" title="Modifica">✏️</button>
-                                                        {!isMe && <button onClick={() => deleteUser(u.uid)} className="p-1.5 rounded hover:bg-red-500/20 text-red-500" title="Revoca accesso">🗑️</button>}
+                                                        {resetEmail && <button onClick={() => resetPwd(resetEmail)} className="p-1.5 rounded hover:bg-white/10 text-textMuted hover:text-white" title="Reset Password">🔑</button>}
+                                                        {u.hasDocument && <button onClick={() => openEditModal(u)} className="p-1.5 rounded hover:bg-white/10 text-textMuted hover:text-white" title="Modifica">✏️</button>}
+                                                        {u.hasDocument && !isMe && <button onClick={() => deleteUser(u.uid)} className="p-1.5 rounded hover:bg-red-500/20 text-red-500" title="Revoca accesso">🗑️</button>}
                                                     </td>
                                                 </tr>
                                             );

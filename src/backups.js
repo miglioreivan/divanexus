@@ -1,3 +1,4 @@
+import { palette } from './timetable.js';
 import { publicCareer } from './career.js';
 
 function validDate(value) {
@@ -70,9 +71,10 @@ function cleanCareer(raw) {
         check(list.every(item => validId(item.id)) && new Set(list.map(item => item.id)).size === list.length);
     }
     return {
-        subjects: data.subjects.map(({ id, name, cfu, prof }) => {
+        subjects: data.subjects.map(({ id, name, cfu, prof, color }) => {
             check(Number.isFinite(cfu) && cfu > 0);
-            return { id, name, cfu, prof: prof ?? '' };
+            check(color == null || (Number.isInteger(color) && palette[color]));
+            return { id, name, cfu, prof: prof ?? '', ...(color == null ? {} : { color }) };
         }),
         exams: data.exams.map(({ id, subjectId, date, cfu, grade, laude }) => {
             check(validId(subjectId) && Number.isInteger(grade));
@@ -82,7 +84,10 @@ function cleanCareer(raw) {
             check(validId(subjectId) && Number.isInteger(day) && day >= 1 && day <= 5);
             return { id, subjectId, day, time, room: room ?? '' };
         }),
-        deadlines: data.deadlines.map(({ id, date, title }) => ({ id, date, title }))
+        deadlines: data.deadlines.map(({ id, date, title, subjectId }) => {
+            check(subjectId == null || validId(subjectId));
+            return { id, date, title, ...(subjectId === undefined ? {} : { subjectId }) };
+        })
     };
 }
 

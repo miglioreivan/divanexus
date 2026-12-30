@@ -1,17 +1,17 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "divanexus",
   "short_name": "divanexus",
   "description": "Il tuo spazio personale per università, diario e profilo.",
   "lang": "it",
-  "start_url": "/app",
-  "scope": "/",
+  "start_url": "./app/",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0c1928",
   "theme_color": "#0c1928",
   "icons": [
-    {"src":"/icon-192.png","sizes":"192x192","type":"image/png"},
-    {"src":"/icon-512.png","sizes":"512x512","type":"image/png"},
-    {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+    {"src":"./icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"./icon-512.png","sizes":"512x512","type":"image/png"},
+    {"src":"./icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
   ]
 }

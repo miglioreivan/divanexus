@@ -15,7 +15,7 @@ createRoot(document.getElementById('root')).render(
 )
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => console.warn('Modalità offline non disponibile'));
+  navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => console.warn('Modalità offline non disponibile'));
 }
 
 // Keep constraint validation, but render its feedback inside the active page.

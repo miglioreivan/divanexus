@@ -66,7 +66,7 @@ function CareerRoute() {
 }
 
 export default function App() {
-    return <BrowserRouter><Routes>
+    return <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}><Routes>
         <Route path="/" element={<Home />} />
         <Route path="/app" element={<PrivatePage page={AppPage} />} />
         <Route path="/love-tracker" element={<PrivatePage id="lovetracker" page={LoveTracker} />} />

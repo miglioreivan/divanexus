@@ -1,3 +1,5 @@
+import { getAuth } from 'firebase-admin/auth';
+import { directoryPage } from './directory.js';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
@@ -10,6 +12,9 @@ initializeApp();
 const db = getFirestore();
 const region = 'europe-west1';
 const devices = db.collection('reminderDevices');
+
+export const listAdminUsers = onCall({ region }, request =>
+    directoryPage(request, getAuth(), HttpsError));
 
 export const reminderDevice = onCall({ region }, async ({ auth, data }) => {
     if (!auth) throw new HttpsError('unauthenticated', 'Accedi di nuovo.');

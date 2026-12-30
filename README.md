@@ -4,6 +4,23 @@ Applicazione React e Vite con Firebase Authentication e Cloud Firestore.
 Usare Node 22.12+ e configurare le variabili VITE_FIREBASE_* indicate in
 src/firebase.js e VITE_ADMIN_UID in .env locale. Non versionare .env.
 
+## GitHub Pages
+
+La build per https://miglioreivan.github.io/divanexus/ si genera con
+`npm run build:pages` dalla radice. Usa Node 22.12 o successivo della serie 22.
+La build standard resta disponibile per l'hosting alla radice del dominio.
+
+1. In GitHub, Settings → Secrets and variables → Actions, crea il repository secret
+   DIVANEXUS_ENV con le sole righe VITE_FIREBASE_* e VITE_ADMIN_UID del file .env.
+   Questi valori sono inclusi nel frontend. Non inserire mai chiavi private o credenziali Admin.
+2. In Settings → Pages scegli GitHub Actions. Il workflow Divanexus Pages pubblica
+   la cartella dist a ogni push su main e può essere avviato manualmente.
+3. Per il pannello standard basta Firestore. Il conteggio indica i documenti users.
+   Per includere gli account presenti solo in Authentication serve la funzione
+   listAdminUsers in europe-west1. Solo dopo averla pubblicata aggiungi
+   VITE_AUTH_DIRECTORY=true a DIVANEXUS_ENV e ripeti la build.
+   Il workflow Pages non pubblica funzioni o regole Firebase.
+
 ## Sviluppo e verifiche
 
 ```sh

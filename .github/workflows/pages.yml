@@ -1,0 +1,50 @@
+name: Divanexus Pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build GitHub Pages
+        env:
+          PUBLIC_CONFIG: ${{ secrets.DIVANEXUS_ENV }}
+        run: |
+          if [ -z "$PUBLIC_CONFIG" ]; then
+            echo "::error::Configura DIVANEXUS_ENV nei segreti del repository."
+            exit 1
+          fi
+          printf '%s\n' "$PUBLIC_CONFIG" > .env.production.local
+          npm run build:pages
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

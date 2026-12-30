@@ -1,3 +1,6 @@
+import { directoryAdmin, directoryPage } from '../functions/directory.js';
+import { directoryRows, loadAccounts } from '../src/directory.js';
+import { deadlineSubject, layoutDay, minutes, tint } from '../src/timetable.js';
 import { diaryIndex, filterEntries, updateDiary } from '../src/diary.js';
 import { parseBackup } from '../src/backups.js';
 import test from 'node:test';
@@ -47,17 +50,17 @@ test('Service worker presents push and opens university from the notification', 
     let display, url;
     const self = {
         addEventListener: (type, fn) => { handlers[type] = fn; },
-        registration: { showNotification: (_, options) => { display = options; } },
+        registration: { scope: 'https://example.com/divanexus/', showNotification: (_, options) => { display = options; } },
         clients: { openWindow: path => { url = path; } }
     };
-    runInNewContext(readFileSync('public/sw.js', 'utf8'), { self });
+    runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, URL });
     const data = { body: 'Lezione alle 09:00.', key: 'lesson-test' };
     const waitUntil = task => task;
     await handlers.push({ data: { json: () => ({ data }) }, waitUntil });
     assert.equal(display.tag, data.key);
     assert.equal(display.body, data.body);
     await handlers.notificationclick({ notification: { close() {} }, waitUntil });
-    assert.equal(url, '/university');
+    assert.equal(url, '/divanexus/university/');
 });
 
 test('System appearance updates only when automatic mode is selected', () => {
@@ -166,4 +169,61 @@ test('Moving an activity preserves totals and leaves the original diary intact',
     assert.deepEqual(updateDiary(moved, entry, 'senza_data', row), original);
     assert.deepEqual(updateDiary(moved, entry), {});
     assert.throws(() => updateDiary(original, entry));
+});
+
+test('Timetable handles legacy times, concurrent classes and missing end times', () => {
+    assert.deepEqual(minutes('9.05 – 10.15'), { start: 545, end: 615 });
+    const slots = layoutDay(['11:00', '09:30 - 10:30', '9.00 - 10.00', '10:00 - 11:00', 'da definire']
+        .map(time => ({ time })));
+    assert.deepEqual(slots.slice(0, 4).map(s => [s.lane, s.columns]), [[0,2],[1,2],[0,2],[0,1]]);
+    assert.equal(slots[3].bottom, 720);
+    assert.equal(slots[3].end, undefined);
+    assert.equal(slots[4].start, undefined);
+});
+
+test('Course colors and deadline links survive backup without guessing ambiguous titles', () => {
+    const data = structuredClone(careerBackup);
+    const subject = data.subjects[0];
+    subject.color = 3;
+    data.deadlines[0].subjectId = subject.id;
+    data.deadlines.push({ id: 8, date: '2026-03-15', title: 'Fisica', subjectId: null });
+    assert.deepEqual(parseBackup(data, ['university']).university, data);
+    assert.equal(deadlineSubject(data.subjects, data.deadlines[0]), subject);
+    assert.equal(deadlineSubject(data.subjects, data.deadlines[1]), undefined);
+    assert.equal(deadlineSubject(data.subjects, { title: 'Fisica' }), subject);
+    assert.equal(deadlineSubject([subject, { ...subject, id: 2 }], { title: 'Fisica' }), undefined);
+    assert.deepEqual(tint(subject), tint({ id: 3 }));
+    subject.color = -1;
+    assert.throws(() => parseBackup(data, ['university']));
+});
+
+test('Only the configured admin can list accounts and no private Auth fields leave the server', async () => {
+    let calls = 0;
+    const service = { listUsers: async (limit, token) => {
+        calls++;
+        assert.equal(limit, 500);
+        return { users: [{ uid: token || 'a', disabled: false, passwordHash: 'secret', customClaims: {} }],
+            pageToken: token ? undefined : 'b' };
+    } };
+    for (const auth of [undefined, { uid: 'other', role: 'admin' }]) {
+        await assert.rejects(directoryPage({ auth }, service, Error), /permission-denied/);
+    }
+    assert.equal(calls, 0);
+    const call = async data => ({ data: await directoryPage({ auth: { uid: directoryAdmin }, data }, service, Error) });
+    const accounts = await loadAccounts(call, () => false);
+    assert.deepEqual(accounts, ['a', 'b'].map(uid => ({ uid, email: '', disabled: false })));
+    assert.equal(calls, 2);
+    assert.ok(readFileSync('firestore.rules', 'utf8').includes("return self('" + directoryAdmin + "');"));
+});
+
+test('Directory joins by UID, distinguishes revoked accounts and preserves Firestore-only records', () => {
+    const docs = [{ uid: 'a', email: 'alias', allowedApps: ['profile'] }, { uid: 'c' }];
+    const accounts = [{ uid: 'a', email: 'login' }, { uid: 'b', email: 'alias' }];
+    const rows = directoryRows(docs, accounts, directoryAdmin);
+    assert.equal(rows.length, 3);
+    assert.equal(rows.find(r => r.uid === 'a').authEmail, 'login');
+    assert.equal(rows.find(r => r.uid === 'b').hasDocument, false);
+    assert.equal(rows.find(r => r.uid === 'c').status, 'Solo Firestore');
+    assert.equal(directoryRows(docs, null, directoryAdmin).length, 2);
+    assert.equal(directoryRows(null, accounts, directoryAdmin).length, 2);
 });

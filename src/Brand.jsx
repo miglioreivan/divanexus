@@ -40,7 +40,7 @@ export function Icon({ name }) {
 }
 
 export function Wordmark() {
-    return <span className="wordmark"><img src="/divanexus.svg" alt="" width="42" height="42" />divanexus</span>;
+    return <span className="wordmark"><img src={import.meta.env.BASE_URL + "divanexus.svg"} alt="" width="42" height="42" />divanexus</span>;
 }
 
 let installEvent;
