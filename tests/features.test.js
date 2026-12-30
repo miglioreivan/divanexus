@@ -1,13 +1,14 @@
 import { directoryAdmin, directoryPage } from '../functions/directory.js';
 import { directoryRows, loadAccounts } from '../src/directory.js';
 import { deadlineSubject, layoutDay, minutes, tint } from '../src/timetable.js';
-import { diaryIndex, filterEntries, updateDiary } from '../src/diary.js';
+import { canSaveDiaryEdit, diaryIndex, filterEntries, updateDiary } from '../src/diary.js';
 import { parseBackup } from '../src/backups.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { dueReminders } from '../functions/reminders.js';
+import { subjectInUse, getStats, publicCareer } from '../src/career.js';
+import { dueReminders, nextCheck, runBatch } from '../functions/reminders.js';
 import { accountArchive, selectedSections, widgetData } from '../src/archive.js';
 
 test('Lesson reminders use Rome local time in winter and summer', () => {
@@ -226,4 +227,75 @@ test('Directory joins by UID, distinguishes revoked accounts and preserves Fires
     assert.equal(rows.find(r => r.uid === 'c').status, 'Solo Firestore');
     assert.equal(directoryRows(docs, null, directoryAdmin).length, 2);
     assert.equal(directoryRows(null, accounts, directoryAdmin).length, 2);
+});
+
+test('Linked subjects cannot be removed, including lessons and deadlines', () => {
+    for (const key of ['schedule', 'deadlines', 'exams']) {
+        assert.equal(subjectInUse({ [key]: [{ subjectId: 1 }] }, 1), true);
+    }
+    assert.equal(subjectInUse(careerBackup, 99), false);
+});
+
+test('Degree target and explicit average settings survive restore and sharing', () => {
+    const data = structuredClone(careerBackup);
+    data.targetCfu = 120;
+    data.subjects[0].name = 'Letteratura inglese';
+    assert.equal(getStats(data).weightedAvg, '27.00');
+    data.subjects[0].includeInAverage = false;
+    const restored = parseBackup(data, ['university']).university;
+    assert.deepEqual(restored, data);
+    assert.equal(getStats(restored).percent, 5);
+    assert.equal(getStats(restored).weightedAvg, '0.00');
+    assert.deepEqual(getStats(publicCareer(restored)), getStats(restored));
+});
+
+test('Invalid references, grade flags, times and targets are rejected', () => {
+    for (const patch of [
+        { targetCfu: 0 }, { targetCfu: '120' },
+        { exams: [{ ...careerBackup.exams[0], laude: true }] },
+        ...['exams', 'schedule', 'deadlines'].map(key => ({ [key]: [{ ...careerBackup[key][0], subjectId: 999 }] })),
+        ...['', '25:00', '10:00 - 09:00', '10:00 - 10:00', '10:00abc'].map(time =>
+            ({ schedule: [{ ...careerBackup.schedule[0], time }] }))
+    ]) assert.throws(() => parseBackup({ ...careerBackup, ...patch }, ['university']));
+});
+
+test('Duplicate diary IDs are repaired without deleting the first entry', () => {
+    const file = { senza_data: [{ id: 1, notes: 'A' }, { id: 1, notes: 'B' }] };
+    const store = parseBackup(file, ['lovetracker']).loveTracker;
+    const entries = diaryIndex(store).entries;
+    assert.notEqual(entries[0].id, entries[1].id);
+    assert.deepEqual(updateDiary(store, entries[1]).senza_data.map(e => e.notes), ['A']);
+});
+
+test('Next reminder checks use the first eligible scheduler tick', () => {
+    const now = new Date('2026-01-05T07:10:17Z');
+    assert.equal(nextCheck({ schedule: [{ day: 1, time: '09:00' }] }, now).toISOString(), '2026-01-05T07:45:00.000Z');
+    assert.equal(nextCheck({}, now).toISOString(), '2026-01-05T08:10:00.000Z');
+});
+
+test('One failed recipient does not stop later batches', async () => {
+    const done = [], failures = [];
+    await runBatch(Array.from({ length: 20 }, (_, i) => i), i => {
+        if (i === 1) throw Error('failed');
+        done.push(i);
+    }, e => failures.push(e.message));
+    assert.deepEqual(failures, ['failed']);
+    assert.equal(done.length, 19);
+    assert.ok(done.includes(19));
+});
+
+test('An open editor rejects newer diary revisions but new entries can still be appended', () => {
+    const editor = { revision: 3, editing: { id: 5 } };
+    assert.equal(canSaveDiaryEdit(editor, 3), true);
+    assert.equal(canSaveDiaryEdit(editor, 4), false);
+    assert.equal(canSaveDiaryEdit({}, 4), true);
+});
+
+test('Moving an entry onto a date with the same legacy ID keeps both editable', () => {
+    const entry = { id: 1, notes: 'A' };
+    const store = { senza_data: [entry], '2026-01-01': [{ id: 1, notes: 'B' }] };
+    const moved = updateDiary(store, { ...entry, date: 'senza_data' }, '2026-01-01', entry);
+    const [first, second] = diaryIndex(moved).entries;
+    assert.notEqual(first.id, second.id);
+    assert.equal(diaryIndex(updateDiary(moved, second)).entries[0].notes, 'B');
 });

@@ -17,37 +17,30 @@ export default function ProfilePage({ user, userData, allowedApps }) {
     const [isSaving, setIsSaving] = useState(false);
     const [statusMsg, setStatusMsg] = useState({ text: '', type: '' });
 
-    const handleSave = async (e) => {
-        e.preventDefault();
+    const handleSave = async event => {
+        event.preventDefault();
+        if (isSaving) return;
+        const section = event.currentTarget.name;
+        if (section === 'email' && email === user.email) return;
         setIsSaving(true);
         setStatusMsg({ text: 'Salvataggio in corso...', type: 'text-textMuted' });
-
         try {
-            // Update Auth Email if changed
-            if (email && email !== user.email) {
-                await updateEmail(user, email);
-            }
-
-            // Update Auth Password if provided
-            if (password) {
+            if (section === 'email') await updateEmail(user, email);
+            else if (section === 'password') {
                 await updatePassword(user, password);
-            }
-
-            // Update Firestore Profile Data (write to sub-document to avoid overwriting allowedApps/role)
-            await setDoc(doc(db, "users", user.uid, "profile", "main"), {
-                name,
-                dateOfBirth: dob
-            }, { merge: true });
-
-            setStatusMsg({ text: '✅ Profilo aggiornato con successo!', type: 'text-green-400' });
-            setPassword(''); // Clear password field after save
-        } catch (error) {
-            console.error("Error saving profile:", error);
-            if (error.code === 'auth/requires-recent-login') {
-                setStatusMsg({ text: '❌ Errore: Per modificare email o password devi prima disconnetterti e rifare il login.', type: 'text-red-400' });
+                setPassword('');
             } else {
-                setStatusMsg({ text: `❌ Errore: ${error.message}`, type: 'text-red-400' });
+                await setDoc(doc(db, 'users', user.uid, 'profile', 'main'), {
+                    name, dateOfBirth: dob
+                }, { merge: true });
             }
+            const success = { email: 'Email aggiornata.', password: 'Password aggiornata.', profile: 'Profilo aggiornato.' };
+            setStatusMsg({ text: success[section], type: 'text-green-400' });
+        } catch (error) {
+            const text = error.code === 'auth/requires-recent-login'
+                ? 'Accedi di nuovo prima di modificare le credenziali.'
+                : 'Salvataggio non riuscito. ' + error.message;
+            setStatusMsg({ text, type: 'text-red-400' });
         } finally {
             setIsSaving(false);
         }
@@ -63,7 +56,7 @@ export default function ProfilePage({ user, userData, allowedApps }) {
             <div className="w-full max-w-xl">
                 <Heading page icon="profile">Profilo</Heading>
                 <div className="bento-card mt-5">
-                    <form onSubmit={handleSave} className="space-y-4">
+                    <form name="profile" onSubmit={handleSave} className="space-y-4">
                         <Heading icon="profile">Dati personali</Heading>
                         
                         <div className="space-y-1">
@@ -87,8 +80,11 @@ export default function ProfilePage({ user, userData, allowedApps }) {
                             />
                         </div>
 
-                        <hr className="border-white/10 my-4" />
-                        <Heading icon="admin">Credenziali di accesso</Heading>
+                        <button className="btn-primary w-full" disabled={isSaving}>Salva dati personali</button>
+                    </form>
+                    <hr className="border-white/10 my-4" />
+                    <Heading icon="admin">Credenziali di accesso</Heading>
+                    <form name="email" onSubmit={handleSave} className="space-y-4">
 
                         <div className="space-y-1">
                             <label htmlFor="profile-email" className="input-label">Email di Accesso</label>
@@ -101,11 +97,14 @@ export default function ProfilePage({ user, userData, allowedApps }) {
                             />
                         </div>
 
+                        <button className="btn-primary w-full" disabled={isSaving || email === user.email}>Aggiorna email</button>
+                    </form>
+                    <form name="password" onSubmit={handleSave} className="space-y-4 mt-4">
                         <div className="space-y-1">
                             <label htmlFor="profile-password" className="input-label">Nuova Password</label>
                             <input
                                 id="profile-password" type="password"
-                                placeholder="Lascia vuoto per non modificare"
+                                required autoComplete="new-password"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 minLength={6}
@@ -113,19 +112,11 @@ export default function ProfilePage({ user, userData, allowedApps }) {
                             />
                         </div>
 
-                        <div className={`text-xs text-center min-h-[20px] font-bold mt-4 ${statusMsg.type}`}>
-                            {statusMsg.text}
-                        </div>
-
-                        <button
-                            type="submit"
-                            disabled={isSaving}
-                            style={{ opacity: isSaving ? 0.7 : 1, pointerEvents: isSaving ? 'none' : 'auto' }}
-                            className="btn-primary w-full mt-4"
-                        >
-                            {isSaving ? <span className="animate-pulse">Salvataggio...</span> : "Salva modifiche"}
-                        </button>
+                        <button className="btn-primary w-full" disabled={isSaving || !password}>Aggiorna password</button>
                     </form>
+                    <div role="status" className={'text-xs text-center min-h-[20px] font-bold mt-4 ' + statusMsg.type}>
+                        {statusMsg.text}
+                    </div>
                 </div>
                 <Preferences user={user} allowedApps={allowedApps} onRestore={profile => {
                     setName(profile.name);

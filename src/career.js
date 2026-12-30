@@ -1,11 +1,14 @@
+export function subjectInUse(data, id) {
+    return ['exams', 'schedule', 'deadlines'].some(key => data[key]?.some(row => row.subjectId === id));
+}
+
 export function getStats(data) {
     const exams = data?.exams || [];
     const totalCfu = exams.reduce((a, b) => a + b.cfu, 0);
 
-    // Filter out "Inglese" exams for averages
     const statsExams = exams.filter(e => {
         const s = data.subjects?.find(sub => sub.id === e.subjectId);
-        return !(s?.name ?? e.subject)?.toLowerCase().includes('inglese');
+        return s?.includeInAverage ?? e.includeInAverage ?? ((s?.name ?? e.subject)?.trim().toLowerCase() !== 'inglese');
     });
 
     let w = 0, a = 0;
@@ -21,22 +24,25 @@ export function getStats(data) {
     } else {
         w = "0.00"; a = "0.00";
     }
-    const percent = Math.min((totalCfu / 180) * 100, 100);
-    return { totalCfu, weightedAvg: w, arithmeticAvg: a, percent };
+    const targetCfu = data?.targetCfu ?? 180;
+    const percent = Math.min((totalCfu / targetCfu) * 100, 100);
+    return { totalCfu, weightedAvg: w, arithmeticAvg: a, targetCfu, percent };
 };
 
 
 
-export function publicCareer({ exams = [], subjects = [] }, sharedBy = "") {
-    const names = new Map(subjects.map(({ id, name }) => [id, name]));
+export function publicCareer({ exams = [], subjects = [], targetCfu }, sharedBy = "") {
+    const catalog = new Map(subjects.map(s => [s.id, s]));
+    if (targetCfu !== undefined && (!Number.isSafeInteger(targetCfu) || targetCfu <= 0)) throw new Error("CFU non validi");
     return {
+        ...(targetCfu === undefined ? {} : { targetCfu }),
         ...(sharedBy ? { sharedBy } : {}),
         exams: exams.map(({ subjectId, date, cfu, grade, laude }) => {
-            const subject = names.get(subjectId) ?? '-';
+            const { name: subject = '-', includeInAverage } = catalog.get(subjectId) ?? {};
             if (typeof subject !== 'string' || typeof date !== 'string' ||
                 !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(cfu) ||
                 !Number.isFinite(grade)) throw new Error('Dati esame non validi');
-            return { subject, date, cfu, grade, laude: laude === true };
+            return { ...(typeof includeInAverage === "boolean" ? { includeInAverage } : {}), subject, date, cfu, grade, laude: laude === true };
         })
     };
 }

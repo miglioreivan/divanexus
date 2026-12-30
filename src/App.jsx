@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { activatePush, hasPush, pushStatus } from './push';
 import { notify } from './feedback';
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
@@ -9,12 +9,12 @@ import { grantedApps } from './access';
 import { useAuthGuard } from './hooks/useAuthGuard';
 import { useUserData } from './hooks/useUserData';
 import Home from './pages/Home';
-import AppPage from './pages/AppPage';
-import LoveTracker from './pages/LoveTracker';
-import University from './pages/University';
-import SharedCareer from './pages/SharedCareer';
-import AdminPage from './pages/AdminPage';
-import ProfilePage from './pages/ProfilePage';
+const AppPage = lazy(() => import('./pages/AppPage'));
+const LoveTracker = lazy(() => import('./pages/LoveTracker'));
+const University = lazy(() => import('./pages/University'));
+const SharedCareer = lazy(() => import('./pages/SharedCareer'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 
 function Wait({ error }) {
     return <main className="p-8 text-center" role="status">
@@ -66,7 +66,7 @@ function CareerRoute() {
 }
 
 export default function App() {
-    return <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}><Routes>
+    return <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}><Suspense fallback={<Wait />}><Routes>
         <Route path="/" element={<Home />} />
         <Route path="/app" element={<PrivatePage page={AppPage} />} />
         <Route path="/love-tracker" element={<PrivatePage id="lovetracker" page={LoveTracker} />} />
@@ -74,5 +74,5 @@ export default function App() {
         <Route path="/admin" element={<PrivatePage id="admin" />} />
         <Route path="/profile" element={<PrivatePage id="profile" page={ProfilePage} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes></BrowserRouter>;
+    </Routes></Suspense></BrowserRouter>;
 }

@@ -101,21 +101,21 @@ Conservare il file in un luogo sicuro. Importazione ed esportazione sono disponi
 
 ## Attivazione delle notifiche
 
-Il frontend su Vercel richiede Firebase Cloud Messaging, Cloud Functions di
+Il frontend su GitHub Pages richiede Firebase Cloud Messaging, Cloud Functions di
 seconda generazione e Cloud Scheduler nel medesimo progetto Firebase.
 
 1. Verificare che il progetto disponga del piano Blaze, di FCM HTTP v1,
    FCM Registration API e Cloud Scheduler. Verificare i costi prima di pubblicare.
 2. In Firebase Console, impostazioni progetto, Cloud Messaging, certificati
    Web Push, generare o selezionare la coppia VAPID. Impostare solo la chiave
-   pubblica in VITE_FIREBASE_VAPID_KEY su Vercel e nel file .env per le prove.
+   pubblica in VITE_FIREBASE_VAPID_KEY nel segreto DIVANEXUS_ENV di GitHub e nel file .env per le prove.
    Nessuna chiave privata deve essere copiata nel frontend.
 3. Con Node 22 e Firebase CLI autenticata, dalla radice del progetto eseguire
 
 ```sh
 npm --prefix functions install
-firebase deploy --only functions:reminderDevice,functions:universityReminders --project ID_PROGETTO
-npm run build
+firebase deploy --only firestore:rules,functions:reminderDevice,functions:refreshReminders,functions:universityReminders,functions:listAdminUsers --project ID_PROGETTO
+npm run build:pages
 ```
 
 4. Pubblicare la nuova build in HTTPS. Le funzioni usano europe-west1.
@@ -125,13 +125,29 @@ npm run build
    alla schermata Home. Aprire dall'icona e premere Attiva su questo dispositivo.
    Ripetere per ogni dispositivo. La richiesta di autorizzazione è di sistema.
 6. Per verificare la consegna creare una lezione di prova tra 15 minuti,
-   chiudere l'app e attendere un ciclo. Controllare i log delle due funzioni
+   chiudere l'app e attendere un ciclo. Controllare i log delle funzioni
    in caso di mancato invio. Disattivare le notifiche prima di cedere il dispositivo.
 
-Il job programmato ogni 5 minuti legge i dispositivi registrati e i documenti
-utente e carriera degli iscritti. Questa scelta è pensata per pochi utenti e
-comporta letture Firestore anche in assenza di lezioni. Gli orari sono settimanali
+Ogni cinque minuti il job seleziona i dispositivi con controllo in scadenza.
+Ogni ora ricontrolla anche quelli precedenti alla migrazione. Il trigger
+refreshReminders anticipa il controllo quando cambia la carriera. Una
+prenotazione scade dopo due minuti. In caso di interruzione dopo la consegna
+e prima della conferma su Firestore, un invio duplicato resta possibile.
+Gli orari sono settimanali
 finché le lezioni restano nel calendario, fuso Europe/Rome. Sono supportati
 09:00 e 09:00 - 11:00. Le lezioni allo stesso orario producono un unico avviso.
 Le scadenze di domani vengono raggruppate alle 09:00. La consegna può subire ritardi.
 Il titolo di una scadenza, la materia e l'aula non sono inviati a FCM.
+
+## Backend da GitHub Actions
+
+Il workflow manuale Firebase backend usa le variabili GitHub FIREBASE_PROJECT_ID,
+GCP_WORKLOAD_IDENTITY_PROVIDER e GCP_SERVICE_ACCOUNT dell'ambiente firebase.
+Configurare la federazione delle identita Google per il repository e il ramo main.
+Non inserire credenziali di servizio in DIVANEXUS_ENV.
+Distribuire le regole prima di condividere carriere con obiettivo CFU personalizzato.
+Il workflow Pages pubblica solo il frontend.
+
+La media esclude per default solo la materia chiamata Inglese. Per gli altri
+casi modificare la materia nel catalogo. Il traguardo predefinito resta 180 CFU.
+I file con riferimenti a materie mancanti vanno corretti prima del ripristino.

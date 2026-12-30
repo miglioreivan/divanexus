@@ -31,3 +31,21 @@ export function dueReminders(data, now = new Date()) {
     }
     return [...events].map(([key, body]) => ({ key, body }));
 }
+
+// Inspect the next twelve scheduler ticks in Rome time, including DST changes.
+export function nextCheck(data, now) {
+    const tick = 300000;
+    const start = Math.floor(+now / tick) * tick;
+    for (let i = 1; i < 12; i++) {
+        const time = new Date(start + i * tick);
+        if (dueReminders(data, time).length) return time;
+    }
+    return new Date(start + 12 * tick);
+}
+
+export async function runBatch(items, work, onError = error => console.error('Promemoria', error.code)) {
+    for (let i = 0; i < items.length; i += 8) {
+        const results = await Promise.allSettled(items.slice(i, i + 8).map(async item => work(item)));
+        for (const result of results) if (result.status === 'rejected') onError(result.reason);
+    }
+}

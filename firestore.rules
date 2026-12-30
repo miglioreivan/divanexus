@@ -68,7 +68,8 @@ service cloud.firestore {
         && permitted(request.auth.uid, 'university')
         && getAfter(/databases/$(database)/documents/careerOwners/$(token)).data.uid == request.auth.uid
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/university/main).data.shareToken == token
-        && request.resource.data.keys().hasOnly(['exams', 'sharedBy'])
+        && request.resource.data.keys().hasOnly(['exams', 'sharedBy', 'targetCfu'])
+        && (!('targetCfu' in request.resource.data) || (request.resource.data.targetCfu is int && request.resource.data.targetCfu > 0))
         && request.resource.data.exams is list
         && request.resource.data.get('sharedBy', '') is string
         && request.resource.data.get('sharedBy', '').size() <= 150

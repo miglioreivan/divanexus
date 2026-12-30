@@ -24,7 +24,7 @@ export function CareerSummary({ stats }) {
             <div className="track"><div style={{ width: stats.percent + '%' }} /></div>
         </div>
         <div className="metric-grid">
-            <Metric label="CFU acquisiti" value={stats.totalCfu} unit="/ 180" />
+            <Metric label="CFU acquisiti" value={stats.totalCfu} unit={"/ " + stats.targetCfu} />
             <Metric label="Media ponderata" value={stats.weightedAvg} />
             <Metric label="Media aritmetica" value={stats.arithmeticAvg} />
         </div>

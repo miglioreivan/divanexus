@@ -18,6 +18,8 @@ export function Catalog({ subjects, exams, onClose, onSave, onDelete, saving }) 
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         const subject = { ...draft, name: fields.get('name').trim(), prof: fields.get('prof').trim(), cfu: Number(fields.get('cfu')) };
+        if (fields.get('average') === 'auto') delete subject.includeInAverage;
+        else subject.includeInAverage = fields.get('average') === 'yes';
         if (await onSave(subject)) {
             setDraft(null);
             setQuery('');
@@ -34,6 +36,13 @@ export function Catalog({ subjects, exams, onClose, onSave, onDelete, saving }) 
                 <label>Docente · facoltativo<input name="prof" className="input-field" defaultValue={draft.prof} /></label>
                 <label>CFU<input name="cfu" type="number" min="1" max="60" required className="input-field" defaultValue={draft.cfu} /></label>
             </div>
+            <label>Calcolo della media
+                <select className="input-field" name="average" defaultValue={draft.includeInAverage == null ? 'auto' : draft.includeInAverage ? 'yes' : 'no'}>
+                    <option value="auto">Automatico (esclude solo Inglese)</option>
+                    <option value="yes">Includi nella media</option>
+                    <option value="no">Escludi dalla media</option>
+                </select>
+            </label>
             <fieldset>
                 <legend>Colore della materia</legend>
                 <div className="swatches">

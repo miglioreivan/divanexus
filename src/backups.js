@@ -1,4 +1,4 @@
-import { palette } from './timetable.js';
+import { palette, minutes } from './timetable.js';
 import { publicCareer } from './career.js';
 
 function validDate(value) {
@@ -23,7 +23,15 @@ export function normalizeAndMigrateData(rawData) {
     const normalized = Object.create(null);
     Object.entries(rawData).forEach(([dateKey, entries]) => {
         if (dateKey !== 'senza_data' && !validDate(dateKey)) throw new Error('Data non valida');
-        normalized[dateKey] = entries.map(e => {
+        const seen = new Set();
+        normalized[dateKey] = entries.map((e, index) => {
+            let id = e?.id;
+            const validId = (typeof id === 'string' && id.trim()) || Number.isSafeInteger(id);
+            if (!validId || seen.has(String(id))) {
+                id = 'legacy-' + dateKey + '-' + index;
+                while (seen.has(id)) id += '-';
+            }
+            seen.add(String(id));
             if (!e || typeof e !== 'object' || Array.isArray(e) ||
                 typeof (e.partner ?? '') !== 'string' || typeof (e.notes ?? '') !== 'string' ||
                 typeof (e.isProtected ?? false) !== 'boolean' ||
@@ -47,14 +55,14 @@ export function normalizeAndMigrateData(rawData) {
                 }
 
                 return {
-                    id: e.id || crypto.randomUUID(),
+                    id,
                     partner: e.partner || '',
                     isProtected: protectedVal,
                     notes: newNotes
                 };
             }
 
-            return { ...e, id: e.id || crypto.randomUUID() };
+            return { ...e, id };
         });
     });
     return normalized;
@@ -70,22 +78,28 @@ function cleanCareer(raw) {
     for (const list of [data.subjects, data.exams, data.schedule, data.deadlines]) {
         check(list.every(item => validId(item.id)) && new Set(list.map(item => item.id)).size === list.length);
     }
+    const subjects = new Set(data.subjects.map(s => s.id));
     return {
-        subjects: data.subjects.map(({ id, name, cfu, prof, color }) => {
+        ...(data.targetCfu === undefined ? {} : { targetCfu: data.targetCfu }),
+        subjects: data.subjects.map(({ id, name, cfu, prof, color, includeInAverage }) => {
+            check(name.trim() && (includeInAverage === undefined || typeof includeInAverage === 'boolean'));
             check(Number.isFinite(cfu) && cfu > 0);
             check(color == null || (Number.isInteger(color) && palette[color]));
-            return { id, name, cfu, prof: prof ?? '', ...(color == null ? {} : { color }) };
+            return { id, name, cfu, ...(includeInAverage === undefined ? {} : { includeInAverage }), prof: prof ?? '', ...(color == null ? {} : { color }) };
         }),
         exams: data.exams.map(({ id, subjectId, date, cfu, grade, laude }) => {
-            check(validId(subjectId) && Number.isInteger(grade));
+            check(subjects.has(subjectId) && Number.isInteger(grade));
+            check(laude === undefined || (typeof laude === 'boolean' && (!laude || grade === 30)));
             return { id, subjectId, date, cfu, grade, laude: laude === true };
         }),
         schedule: data.schedule.map(({ id, subjectId, day, time, room }) => {
-            check(validId(subjectId) && Number.isInteger(day) && day >= 1 && day <= 5);
+            const interval = /^\s*(?:[01]?\d|2[0-3])[:.][0-5]\d(?:\s*[-\u2013]\s*(?:[01]?\d|2[0-3])[:.][0-5]\d)?\s*$/;
+            check(interval.test(time) && (!/[-\u2013]/.test(time) || minutes(time).end !== undefined));
+            check(subjects.has(subjectId) && Number.isInteger(day) && day >= 1 && day <= 5);
             return { id, subjectId, day, time, room: room ?? '' };
         }),
         deadlines: data.deadlines.map(({ id, date, title, subjectId }) => {
-            check(subjectId == null || validId(subjectId));
+            check(subjectId == null || subjects.has(subjectId));
             return { id, date, title, ...(subjectId === undefined ? {} : { subjectId }) };
         })
     };

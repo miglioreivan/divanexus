@@ -12,7 +12,7 @@ import { db } from '../firebase';
 import { saveCareer } from '../saveCareer';
 import './University.css';
 
-import { getStats } from '../career';
+import { getStats, subjectInUse } from '../career';
 
 function nextId() {
     return crypto.getRandomValues(new Uint32Array(1))[0];
@@ -99,7 +99,7 @@ export default function University({ user, allowedApps }) {
         if (!name) return;
         if (name.length > 150) return notify('Il nome può contenere al massimo 150 caratteri.');
         if (!await ask('Chiunque abbia il link vedrà il nome “' + name +
-            '”, gli esami, le date, i CFU, i voti e le medie, anche dopo gli aggiornamenti. Continuare?')) return;
+            '”, gli esami, le date, i CFU, il traguardo di laurea, i voti e le medie, anche dopo gli aggiornamenti. Continuare?')) return;
         const id = token || crypto.randomUUID().replaceAll('-', '');
         if (await saveToCloud(uniData, id, name)) await copyShareLink(id);
     };
@@ -118,6 +118,7 @@ export default function University({ user, allowedApps }) {
     };
 
     const deleteSubject = async id => {
+        if (subjectInUse(uniData, id)) return notify('Materia collegata a esami, lezioni o scadenze. Rimuovi prima i collegamenti.');
         if (await ask('Eliminare questa materia?')) {
             await saveToCloud({ ...uniData, subjects: uniData.subjects.filter(s => s.id !== id) });
         }
@@ -187,6 +188,13 @@ export default function University({ user, allowedApps }) {
                 <Heading page icon="university">Università</Heading>
                 <div className="widget-stack">
                     <CareerSummary stats={stats} />
+                    <button className="btn-secondary" onClick={async () => {
+                        const value = await ask('CFU necessari per la laurea', String(stats.targetCfu));
+                        if (value == null || value === false) return;
+                        const targetCfu = Number(value);
+                        if (!Number.isSafeInteger(targetCfu) || targetCfu < 1) return notify('Inserisci un numero intero positivo.');
+                        await saveToCloud({ ...uniData, targetCfu });
+                    }}>Modifica obiettivo CFU</button>
                     <div className="bento-card">
                         <Heading icon="share">Accesso e link</Heading>
                         <div className="widget-actions portals">

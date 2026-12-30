@@ -45,6 +45,10 @@ export function filterEntries(entries, { query = '', mode = 'all', from = '', to
     });
 }
 
+export function canSaveDiaryEdit(editor, revision) {
+    return !editor.editing || editor.revision === revision;
+}
+
 // One immutable change, including when moving an entry between dates.
 export function updateDiary(store, previous, date, entry) {
     const result = { ...store };
@@ -60,6 +64,10 @@ export function updateDiary(store, previous, date, entry) {
         if (rows.length) result[previous.date] = rows;
         else delete result[previous.date];
     }
-    if (entry) result[date] = [...(result[date] ?? []), entry];
+    if (entry) {
+        const destination = result[date] ?? [];
+        const duplicate = destination.some(row => String(row.id) === String(entry.id));
+        result[date] = [...destination, duplicate ? { ...entry, id: crypto.randomUUID() } : entry];
+    }
     return result;
 }

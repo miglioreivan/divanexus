@@ -21,7 +21,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-nexus "npm run test:rules"
       - name: Build GitHub Pages
         env:
           PUBLIC_CONFIG: ${{ secrets.DIVANEXUS_ENV }}

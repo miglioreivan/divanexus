@@ -53,7 +53,9 @@ test('Firestore permissions, atomic sharing and revocation', { timeout: 25000 },
     await denied(getDocsFromServer(collection(guest, 'publicCareers')));
     await denied(setDoc(doc(stranger, key), { exams: [] }));
     await denied(setDoc(doc(owner, key), { exams: [], userName: 'Private' }));
-    await saveCareer(owner, uid, career, 1, token);
+    await denied(setDoc(doc(owner, key), { exams: [], sharedBy: 'Test', targetCfu: -1 }));
+    await saveCareer(owner, uid, { ...career, targetCfu: 120 }, 1, token);
+    assert.equal((await read(guest, key)).data().targetCfu, 120);
     assert.equal((await read(guest, key)).data().sharedBy, 'Test');
     await saveCareer(owner, uid, career, 2, '');
     await denied(read(guest, key));

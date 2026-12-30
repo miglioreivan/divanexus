@@ -1,4 +1,4 @@
-import { dayKey, diaryIndex, updateDiary } from '../diary';
+import { canSaveDiaryEdit, dayKey, diaryIndex, updateDiary } from '../diary';
 import { EntrySheet, History, Partners } from '../DiaryPanels';
 import { notify, ask } from '../feedback';
 import { Heading, Metric } from '../Widgets';
@@ -59,7 +59,7 @@ export default function LoveTracker({ user }) {
     const { entries, partners, longest } = diaryIndex(dataStore);
     const actions = {
         saving,
-        onEdit: item => setEditor({ initialDate: item.date, editing: item }),
+        onEdit: item => setEditor({ revision, initialDate: item.date, editing: item }),
         onDelete: async item => {
             if (await ask('Eliminare questa voce dal diario?')) {
                 await saveToCloud(updateDiary(dataStore, item));
@@ -160,8 +160,8 @@ export default function LoveTracker({ user }) {
             {editor && <EntrySheet key={editor.editing?.id ?? 'new'} {...editor} {...actions} entries={entries}
                 onClose={() => setEditor(null)}
                 onSave={async (date, item) => {
-                    if (editor.editing && !dataStore[editor.editing.date]?.some(e => e.id === item.id)) {
-                        notify('Attività non più disponibile.');
+                    if (!canSaveDiaryEdit(editor, revision)) {
+                        notify('Il diario ha ricevuto modifiche su un altro dispositivo. Copia le modifiche e riapri la voce.');
                         return;
                     }
                     if (await saveToCloud(updateDiary(dataStore, editor.editing, date, item))) setEditor(null);

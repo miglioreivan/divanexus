@@ -1,0 +1,49 @@
+name: Firebase backend
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-nexus "npm run test:rules"
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: firebase
+    concurrency: firebase-backend
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci --prefix functions
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Deploy rules and functions
+        env:
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          test -n "$PROJECT_ID"
+          npx --yes firebase-tools@14 deploy --non-interactive --project "$PROJECT_ID" --only firestore:rules,functions:reminderDevice,functions:refreshReminders,functions:universityReminders,functions:listAdminUsers
