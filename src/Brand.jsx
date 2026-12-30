@@ -4,6 +4,12 @@ import { logout } from './logout';
 
 
 const paths = {
+    close: 'M6 6l12 12M6 18 18 6',
+    search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+    edit: 'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
+    trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+    down: 'M5 9l7 7 7-7',
+    up: 'M5 15l7-7 7 7',
     chart: 'M4 20V10m8 10V4m8 16v-7',
     calendar: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 5h1m4 0h2',
     book: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
@@ -20,6 +26,7 @@ const paths = {
     lovetracker: 'M12 21 3.8 12.5C-1 6 7 0 12 6.7 17 0 25 6 20.2 12.5Z',
     university: 'M2 9l10-5 10 5-10 5zM6 11v6q6 5 12 0v-6m4-2v7',
     profile: 'M4 21a8 7 0 0 1 16 0M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+    shieldOff: 'M3 3l18 18M8 4l4-2 8 3v6q0 2-.8 4M4 5v6q0 7 8 11 3-1.6 5-4',
     admin: 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 12l3 3 5-6',
     eye: 'M2 12Q12 -3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
     hide: 'M3 3l18 18M2 12Q12 -3 22 12 12 27 2 12Z',

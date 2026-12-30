@@ -1,3 +1,4 @@
+import { Catalog, Lesson, StudyEntry } from '../StudySheets';
 import { notify, ask } from '../feedback';
 import { Heading, CareerSummary } from '../Widgets';
 import { Topbar } from '../Brand';
@@ -28,33 +29,8 @@ export default function University({ user, allowedApps }) {
     // Modal States
     const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
     const [isClassModalOpen, setIsClassModalOpen] = useState(false);
-    const [showExamForm, setShowExamForm] = useState(false);
+    const [entryType, setEntryType] = useState(null);
     const [activeMenuId, setActiveMenuId] = useState(null); // Track active kebab menu
-
-    // Subject State (Search & Edit)
-    const [subjectSearch, setSubjectSearch] = useState('');
-    const [editingSubject, setEditingSubject] = useState(null);
-
-    // Form States
-    const [newSubName, setNewSubName] = useState('');
-    const [newSubCfu, setNewSubCfu] = useState('');
-    const [newSubProf, setNewSubProf] = useState('');
-
-    const [classSubjectId, setClassSubjectId] = useState('');
-    const [classDay, setClassDay] = useState('1');
-    const [classTime, setClassTime] = useState('');
-    const [classRoom, setClassRoom] = useState('');
-
-    const [examSubjectId, setExamSubjectId] = useState('');
-    const [examDate, setExamDate] = useState('');
-    const [examCfu, setExamCfu] = useState('');
-    const [examGrade, setExamGrade] = useState('');
-
-    const [deadSubjectSelect, setDeadSubjectSelect] = useState('custom');
-    const [deadTitleCustom, setDeadTitleCustom] = useState('');
-    const [deadDate, setDeadDate] = useState('');
-
-
 
     useEffect(() => {
         // Click outside listener to close menus
@@ -131,69 +107,24 @@ export default function University({ user, allowedApps }) {
     };
 
     // Subjects
-    const handleSubjectSubmit = async (e) => {
-        e.preventDefault();
-        const cfuVal = parseInt(newSubCfu, 10);
-        if (editingSubject) {
-            // Edit existing subject
-            const updatedSubjects = (uniData.subjects || []).map(s =>
-                s.id === editingSubject.id
-                    ? { ...s, name: newSubName.trim(), cfu: cfuVal, prof: newSubProf.trim() }
-                    : s
-            );
-            const newData = { ...uniData, subjects: updatedSubjects };
-            if (!await saveToCloud(newData)) return;
-            cancelSubjectEdit();
-        } else {
-            // Add new subject
-            const newSub = { id: nextId(), name: newSubName.trim(), cfu: cfuVal, prof: newSubProf.trim() };
-            const newData = { ...uniData, subjects: [...(uniData.subjects || []), newSub] };
-            if (!await saveToCloud(newData)) return;
-            setNewSubName(''); setNewSubCfu(''); setNewSubProf('');
+    const saveSubject = async subject => {
+        const subjects = uniData.subjects ?? [];
+        const updated = subject.id == null
+            ? [...subjects, { ...subject, id: nextId() }]
+            : subjects.map(s => s.id === subject.id ? subject : s);
+        return saveToCloud({ ...uniData, subjects: updated });
+    };
+
+    const deleteSubject = async id => {
+        if (await ask('Eliminare questa materia?')) {
+            await saveToCloud({ ...uniData, subjects: uniData.subjects.filter(s => s.id !== id) });
         }
     };
 
-    const startEditSubject = (subject) => {
-        setEditingSubject(subject);
-        setNewSubName(subject.name || '');
-        setNewSubCfu(subject.cfu ? String(subject.cfu) : '');
-        setNewSubProf(subject.prof || '');
-    };
-
-    const cancelSubjectEdit = () => {
-        setEditingSubject(null);
-        setNewSubName('');
-        setNewSubCfu('');
-        setNewSubProf('');
-    };
-
-    const deleteSubject = async (id) => {
-        if (await ask("Eliminare questa materia?")) {
-            if (editingSubject?.id === id) {
-                cancelSubjectEdit();
-            }
-            const newData = { ...uniData, subjects: uniData.subjects.filter(s => s.id !== id) };
-            if (!await saveToCloud(newData)) return;
-        }
-    };
-
-    // Schedule
-    const addClass = async (e) => {
-        e.preventDefault();
-        const newClass = {
-            id: nextId(),
-            subjectId: parseInt(classSubjectId),
-            day: parseInt(classDay),
-            time: classTime,
-            room: classRoom
-        };
-        let schedule = [...(uniData.schedule || []), newClass];
+    const addClass = async lesson => {
+        const schedule = [...(uniData.schedule ?? []), { ...lesson, id: nextId() }];
         schedule.sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
-
-        const newData = { ...uniData, schedule };
-        if (!await saveToCloud(newData)) return;
-        setIsClassModalOpen(false);
-        setClassSubjectId(''); setClassTime(''); setClassRoom('');
+        if (await saveToCloud({ ...uniData, schedule })) setIsClassModalOpen(false);
     };
 
     const deleteClass = async (id) => {
@@ -211,20 +142,10 @@ export default function University({ user, allowedApps }) {
     };
 
     // Exams
-    const addExam = async (e) => {
-        e.preventDefault();
-        const g = parseInt(examGrade);
-        const newExam = {
-            id: nextId(),
-            subjectId: parseInt(examSubjectId),
-            date: examDate,
-            cfu: parseInt(examCfu),
-            grade: g === 31 ? 30 : g,
-            laude: g === 31
-        };
-        const newData = { ...uniData, exams: [...(uniData.exams || []), newExam] };
-        if (!await saveToCloud(newData)) return;
-        setExamSubjectId(''); setExamDate(''); setExamCfu(''); setExamGrade(''); setShowExamForm(false);
+    const saveEntry = async entry => {
+        const rows = [...(uniData[entryType] ?? []), { ...entry, id: nextId() }];
+        if (entryType === 'deadlines') rows.sort((a, b) => a.date.localeCompare(b.date));
+        if (await saveToCloud({ ...uniData, [entryType]: rows })) setEntryType(null);
     };
 
     const deleteExam = async (id) => {
@@ -232,32 +153,6 @@ export default function University({ user, allowedApps }) {
             const newData = { ...uniData, exams: uniData.exams.filter(e => e.id !== id) };
             if (!await saveToCloud(newData)) return;
         }
-    };
-
-    const autoFillExamCfu = (subId) => {
-        setExamSubjectId(subId);
-        const s = uniData.subjects?.find(sub => sub.id === parseInt(subId));
-        if (s) setExamCfu(s.cfu);
-    };
-
-    // Deadlines
-    const addDeadline = async (e) => {
-        e.preventDefault();
-        let title = deadTitleCustom;
-        if (deadSubjectSelect !== 'custom') {
-            const s = uniData.subjects?.find(sub => sub.id === parseInt(deadSubjectSelect));
-            if (s) title = s.name;
-        }
-
-        if (!title) return;
-
-        const newDead = { id: nextId(), title, date: deadDate };
-        let deadlines = [...(uniData.deadlines || []), newDead];
-        deadlines.sort((a, b) => new Date(a.date) - new Date(b.date));
-
-        const newData = { ...uniData, deadlines };
-        if (!await saveToCloud(newData)) return;
-        setDeadTitleCustom(''); setDeadDate(''); setDeadSubjectSelect('custom');
     };
 
     const deleteDeadline = async (id) => {
@@ -280,17 +175,6 @@ export default function University({ user, allowedApps }) {
     });
 
     const stats = getStats(uniData);
-
-    // Filtered subjects for search in Catalog
-    const filteredSubjects = useMemo(() => {
-        const query = subjectSearch.trim().toLowerCase();
-        if (!query) return uniData.subjects || [];
-        return (uniData.subjects || []).filter(s =>
-            s.name?.toLowerCase().includes(query) ||
-            s.prof?.toLowerCase().includes(query) ||
-            String(s.cfu || '').includes(query)
-        );
-    }, [uniData.subjects, subjectSearch]);
 
     const sortedUserExams = useMemo(() => {
         return [...(uniData?.exams || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -331,21 +215,12 @@ export default function University({ user, allowedApps }) {
                         </div>
                     </div>
                     <div className="bento-card">
-                        <Heading icon="clock">Scadenze</Heading>
-                        <form onSubmit={addDeadline} className="flex flex-col gap-2 mb-4">
-                            <select value={deadSubjectSelect} onChange={e => setDeadSubjectSelect(e.target.value)} className="input-field bg-black/20">
-                                <option value="custom">Altro / Personale</option>
-                                <option disabled>──────────</option>
-                                {uniData.subjects?.filter(s => !uniData.exams?.some(e => e.subjectId === s.id)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                            </select>
-                            {deadSubjectSelect === 'custom' && (
-                                <input type="text" value={deadTitleCustom} onChange={e => setDeadTitleCustom(e.target.value)} placeholder="Es. Tasse, Iscrizione..." className="input-field bg-black/20" />
-                            )}
-                            <div className="flex gap-2">
-                                <input type="date" value={deadDate} onChange={e => setDeadDate(e.target.value)} required className="input-field bg-black/20 flex-1" />
-                                <button type="submit" aria-label="Aggiungi scadenza" className="btn-primary px-3 py-2 text-xs">+</button>
+                        <div className="widget-row">
+                            <Heading icon="clock">Scadenze</Heading>
+                            <div className="widget-actions">
+                                <button onClick={() => setEntryType('deadlines')} className="highlight">+ Scadenza</button>
                             </div>
-                        </form>
+                        </div>
                         <div className="flex flex-col gap-2 overflow-y-auto max-h-[300px]">
                             {uniData.deadlines?.map(d => (
                                 <div key={d.id} className="p-3 rounded-xl border bg-white/5 flex justify-between items-center mb-2 border-white/10">
@@ -441,32 +316,9 @@ export default function University({ user, allowedApps }) {
                         <div className="widget-row">
                             <Heading icon="book">Libretto</Heading>
                             <div className="widget-actions">
-                                <button onClick={() => setShowExamForm(!showExamForm)} className="highlight">{showExamForm ? 'Chiudi' : '+ Esame'}</button>
+                                <button onClick={() => setEntryType('exams')} className="highlight">+ Esame</button>
                             </div>
                         </div>
-
-                        {showExamForm && (
-                            <div className="bg-black/20 p-4 rounded-xl border border-white/5 mb-4">
-                                <form onSubmit={addExam} className="space-y-4">
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                        <div>
-                                            <label className="input-label">Materia</label>
-                                            <select value={examSubjectId} onChange={e => autoFillExamCfu(e.target.value)} required className="input-field">
-                                                <option value="">-- Seleziona --</option>
-                                                {uniData.subjects?.filter(s => !uniData.exams?.some(e => e.subjectId === s.id)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                                            </select>
-                                            <p className="text-[10px] text-textMuted mt-1">Non trovi la materia? <button type="button" onClick={() => { setShowExamForm(false); setIsSubjectModalOpen(true); }} className="text-accent hover:underline">Aggiungila al catalogo</button></p>
-                                        </div>
-                                        <div><label className="input-label">Data Svolgimento</label><input type="date" value={examDate} onChange={e => setExamDate(e.target.value)} required className="input-field" /></div>
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <div><label className="input-label">CFU</label><input type="number" value={examCfu} onChange={e => setExamCfu(e.target.value)} min="1" max="18" required className="input-field" /></div>
-                                        <div><label className="input-label">Voto</label><input type="number" value={examGrade} onChange={e => setExamGrade(e.target.value)} min="18" max="31" required className="input-field" /></div>
-                                    </div>
-                                    <div className="flex justify-end pt-2"><button type="submit" className="btn-secondary text-white text-xs px-6 py-2">Salva Esame</button></div>
-                                </form>
-                            </div>
-                        )}
 
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-sm text-textMuted">
@@ -527,205 +379,17 @@ export default function University({ user, allowedApps }) {
 
             </div>
 
-            {/* SUBJECT MODAL */}
-            {isSubjectModalOpen && (
-                <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-cardDark w-full max-w-lg rounded-2xl border border-white/10 shadow-2xl p-6 relative flex flex-col max-h-[85vh]">
-                        <div className="flex justify-between items-center mb-4 border-b border-white/5 pb-4">
-                            <div>
-                                <h3 className="text-lg font-bold text-white">Catalogo Materie</h3>
-                                <p className="text-[11px] text-textMuted">Gestisci, cerca e modifica le materie del tuo corso</p>
-                            </div>
-                            <button onClick={() => { setIsSubjectModalOpen(false); cancelSubjectEdit(); }} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-textMuted">✕</button>
-                        </div>
-
-                        {/* Search Bar */}
-                        <div className="mb-4">
-                            <div className="relative">
-                                <span className="absolute left-3 top-2.5 text-xs text-textMuted">🔍</span>
-                                <input
-                                    type="text"
-                                    value={subjectSearch}
-                                    onChange={e => setSubjectSearch(e.target.value)}
-                                    placeholder="Cerca materia per nome, docente o CFU..."
-                                    className="w-full bg-bgApp border border-white/10 rounded-lg pl-9 pr-8 py-2 text-white text-xs focus:outline-none focus:border-accent transition-colors"
-                                />
-                                {subjectSearch && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setSubjectSearch('')}
-                                        className="absolute right-2.5 top-2 text-xs text-textMuted hover:text-white"
-                                    >
-                                        ✕
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Add / Edit Form */}
-                        <form onSubmit={handleSubjectSubmit} className="mb-4 p-3 bg-white/5 rounded-xl border border-white/10 space-y-3">
-                            <div className="flex justify-between items-center">
-                                <span className="text-[11px] font-bold text-white uppercase tracking-wider">
-                                    {editingSubject ? '✏️ Modifica Materia' : '➕ Nuova Materia'}
-                                </span>
-                                {editingSubject && (
-                                    <button
-                                        type="button"
-                                        onClick={cancelSubjectEdit}
-                                        className="text-[10px] text-textMuted hover:text-white underline"
-                                    >
-                                        Annulla Modifica
-                                    </button>
-                                )}
-                            </div>
-                            <div className="grid grid-cols-4 gap-2">
-                                <div className="col-span-3">
-                                    <input
-                                        type="text"
-                                        value={newSubName}
-                                        onChange={e => setNewSubName(e.target.value)}
-                                        placeholder="Nome Materia"
-                                        required
-                                        className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-accent"
-                                    />
-                                </div>
-                                <div className="col-span-1">
-                                    <input
-                                        type="number"
-                                        value={newSubCfu}
-                                        onChange={e => setNewSubCfu(e.target.value)}
-                                        placeholder="CFU"
-                                        min="1"
-                                        max="60"
-                                        required
-                                        className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-accent"
-                                    />
-                                </div>
-                            </div>
-                            <input
-                                type="text"
-                                value={newSubProf}
-                                onChange={e => setNewSubProf(e.target.value)}
-                                placeholder="Docente (Opzionale)"
-                                className="w-full bg-bgApp border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-accent"
-                            />
-                            <div className="flex gap-2">
-                                {editingSubject && (
-                                    <button
-                                        type="button"
-                                        onClick={cancelSubjectEdit}
-                                        className="flex-1 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-textMuted hover:text-white transition-colors"
-                                    >
-                                        Annulla
-                                    </button>
-                                )}
-                                <button
-                                    type="submit"
-                                    className={`py-2 rounded-lg text-xs font-bold transition-colors ${
-                                        editingSubject
-                                            ? 'flex-1 bg-accent hover:bg-accentHover text-white'
-                                            : 'w-full bg-white/5 hover:bg-white/10 border border-white/10 text-white'
-                                    }`}
-                                >
-                                    {editingSubject ? 'Salva Modifiche' : 'Aggiungi al Catalogo'}
-                                </button>
-                            </div>
-                        </form>
-
-                        {/* Subjects List */}
-                        <div className="flex-grow overflow-y-auto space-y-2 pr-1 min-h-[140px]">
-                            {filteredSubjects.map(s => {
-                                const isCurrentEditing = editingSubject?.id === s.id;
-                                return (
-                                    <div
-                                        key={s.id}
-                                        className={`flex justify-between items-center p-3 rounded-lg border transition-colors ${
-                                            isCurrentEditing
-                                                ? 'bg-accent/10 border-accent/40'
-                                                : 'bg-white/5 hover:bg-white/10 border-white/5'
-                                        }`}
-                                    >
-                                        <div className="min-w-0 pr-2">
-                                            <div className="text-xs font-bold text-white flex gap-2 items-center flex-wrap">
-                                                <span className="truncate">{s.name}</span>
-                                                <span className="text-[10px] bg-white/10 px-1.5 py-0.5 rounded font-mono text-accent">
-                                                    {s.cfu} CFU
-                                                </span>
-                                            </div>
-                                            <div className="text-[11px] text-textMuted truncate mt-0.5">
-                                                {s.prof || 'Nessun docente'}
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center gap-1.5 shrink-0">
-                                            <button
-                                                type="button"
-                                                onClick={() => startEditSubject(s)}
-                                                className={`p-1.5 rounded-lg text-xs transition-colors ${
-                                                    isCurrentEditing
-                                                        ? 'bg-accent text-white'
-                                                        : 'text-textMuted hover:text-white hover:bg-white/10'
-                                                }`}
-                                                title="Modifica Materia"
-                                            >
-                                                ✏️
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => deleteSubject(s.id)}
-                                                className="p-1.5 rounded-lg text-xs text-textMuted hover:text-red-400 hover:bg-white/10 transition-colors"
-                                                title="Elimina Materia"
-                                            >
-                                                🗑️
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                            {!filteredSubjects.length && (
-                                <p className="text-center text-xs text-textMuted py-6">
-                                    {subjectSearch ? 'Nessuna materia trovata per la ricerca' : 'Nessuna materia presente nel catalogo'}
-                                </p>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* CLASS MODAL */}
-            {isClassModalOpen && (
-                <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-cardDark w-full max-w-sm rounded-2xl border border-white/10 shadow-2xl p-6">
-                        <h3 className="text-lg font-bold text-white mb-4">Aggiungi Lezione</h3>
-                        <form onSubmit={addClass} className="space-y-4">
-                            <div>
-                                <label className="input-label">Seleziona Materia</label>
-                                <select value={classSubjectId} onChange={e => setClassSubjectId(e.target.value)} required className="input-field">
-                                    <option value="">-- Scegli Materia --</option>
-                                    {uniData.subjects?.filter(s => !uniData.exams?.some(e => e.subjectId === s.id)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                                </select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="input-label">Giorno</label>
-                                    <select value={classDay} onChange={e => setClassDay(e.target.value)} className="input-field">
-                                        <option value="1">Lunedì</option>
-                                        <option value="2">Martedì</option>
-                                        <option value="3">Mercoledì</option>
-                                        <option value="4">Giovedì</option>
-                                        <option value="5">Venerdì</option>
-                                    </select>
-                                </div>
-                                <div><label className="input-label">Orario</label><input type="text" value={classTime} onChange={e => setClassTime(e.target.value)} placeholder="09:00 - 11:00" pattern="([01]?[0-9]|2[0-3])[:.][0-5][0-9]( *(?:-|–) *.*)?" title="Orario di inizio, ad esempio 09:00 o 09:00 - 11:00" required className="input-field" /></div>
-                            </div>
-                            <div><label className="input-label">Aula (Opzionale)</label><input type="text" value={classRoom} onChange={e => setClassRoom(e.target.value)} placeholder="Aula A1" className="input-field" /></div>
-                            <div className="flex gap-2 pt-2">
-                                <button type="button" onClick={() => setIsClassModalOpen(false)} className="flex-1 btn-secondary text-xs">Annulla</button>
-                                <button type="submit" className="flex-1 btn-primary text-xs">Salva</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            {entryType && <StudyEntry type={entryType}
+                subjects={(uniData.subjects ?? []).filter(s => !uniData.exams?.some(e => e.subjectId === s.id))}
+                onCatalog={() => setIsSubjectModalOpen(true)}
+                onSave={saveEntry} saving={saving} onClose={() => setEntryType(null)} />}
+            {isClassModalOpen && <Lesson
+                subjects={(uniData.subjects ?? []).filter(s => !uniData.exams?.some(e => e.subjectId === s.id))}
+                onCatalog={() => setIsSubjectModalOpen(true)}
+                onSave={addClass} saving={saving} onClose={() => setIsClassModalOpen(false)} />}
+            {isSubjectModalOpen && <Catalog subjects={uniData.subjects ?? []}
+                onSave={saveSubject} onDelete={deleteSubject} saving={saving}
+                onClose={() => setIsSubjectModalOpen(false)} />}
         </div>
     );
 }

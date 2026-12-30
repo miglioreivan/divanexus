@@ -1,3 +1,4 @@
+import { diaryIndex, filterEntries, updateDiary } from '../src/diary.js';
 import { parseBackup } from '../src/backups.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -136,4 +137,33 @@ test('Import rejects invalid or unauthorized backups and ignores privileged fiel
     for (const bad of [{}, [], null, { exams: [] }, { ...old, version: 99 }, { ...old, profile: { name: 7 } }]) {
         assert.throws(() => parseBackup(bad, ['profile', 'lovetracker', 'university']));
     }
+});
+
+test('Diary filters combine inclusive dates, names and notes', () => {
+    const { entries, partners, longest } = diaryIndex({
+        senza_data: [{ id: 1, partner: ' Ada ' }],
+        '2026-03-29': [{ id: 2, partner: 'ada', notes: 'Roma' }],
+        '2026-03-30': [{ id: 3 }]
+    });
+    assert.equal(longest, 2);
+    assert.equal(partners.length, 1);
+    assert.equal(partners[0].entries.length, 2);
+    assert.deepEqual(entries.map(row => row.id), [3, 2, 1]);
+    assert.deepEqual(filterEntries(entries, { mode: 'undated', query: 'ADA' }), [entries[2]]);
+    assert.deepEqual(filterEntries(entries, {
+        mode: 'dated', query: 'roma', from: '2026-03-29', to: '2026-03-29'
+    }), [entries[1]]);
+    assert.equal(filterEntries(entries, { mode: 'dated' }).length, 2);
+});
+
+test('Moving an activity preserves totals and leaves the original diary intact', () => {
+    const row = { id: 1, notes: 'Roma' };
+    const original = { senza_data: [row] };
+    const moved = updateDiary(original, diaryIndex(original).entries[0], '2026-03-30', row);
+    assert.deepEqual(moved, { '2026-03-30': [row] });
+    assert.deepEqual(original, { senza_data: [row] });
+    const [entry] = diaryIndex(moved).entries;
+    assert.deepEqual(updateDiary(moved, entry, 'senza_data', row), original);
+    assert.deepEqual(updateDiary(moved, entry), {});
+    assert.throws(() => updateDiary(original, entry));
 });

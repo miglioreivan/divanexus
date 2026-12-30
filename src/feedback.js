@@ -1,7 +1,7 @@
 // Use the active modal as the host so errors stay visible above the backdrop.
 export function notify(message) {
     document.querySelectorAll('.notice').forEach(item => item.remove());
-    const host = document.querySelector('dialog[open]') || document.body;
+    const host = Array.from(document.querySelectorAll('dialog[open]')).at(-1) || document.body;
     const notice = document.createElement('div');
     notice.className = 'notice';
     notice.setAttribute('role', 'status');
