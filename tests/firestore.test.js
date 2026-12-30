@@ -40,10 +40,10 @@ test('Firestore permissions, atomic sharing and revocation', { timeout: 25000 },
     await setDoc(doc(owner, path + '/profile/main'), { name: 'Test', dateOfBirth: '' });
     await setDoc(doc(owner, path + '/loveTracker/main'), { data: {}, revision: 1 });
     const career = { exams: [], subjects: [], deadlines: [{ title: 'Private' }] };
-    await saveCareer(owner, uid, career, 0, token);
+    await saveCareer(owner, uid, career, 0, token, 'Test');
     await assert.rejects(saveCareer(owner, uid, career, 0, ''), /Conflict/);
     const key = 'publicCareers/' + token;
-    assert.deepEqual((await read(guest, key)).data(), { exams: [] });
+    assert.deepEqual((await read(guest, key)).data(), { exams: [], sharedBy: 'Test' });
     for (const db of [admin, guest, stranger]) {
         for (const key of ['profile', 'loveTracker', 'university']) {
             await denied(read(db, path + '/' + key + '/main'));
@@ -53,7 +53,9 @@ test('Firestore permissions, atomic sharing and revocation', { timeout: 25000 },
     await denied(getDocsFromServer(collection(guest, 'publicCareers')));
     await denied(setDoc(doc(stranger, key), { exams: [] }));
     await denied(setDoc(doc(owner, key), { exams: [], userName: 'Private' }));
-    await saveCareer(owner, uid, career, 1, '');
+    await saveCareer(owner, uid, career, 1, token);
+    assert.equal((await read(guest, key)).data().sharedBy, 'Test');
+    await saveCareer(owner, uid, career, 2, '');
     await denied(read(guest, key));
     const request = doc(collection(guest, 'registration_requests'));
     await setDoc(request, { email: 'test@example.org', reason: '', timestamp: serverTimestamp(), status: 'pending' });

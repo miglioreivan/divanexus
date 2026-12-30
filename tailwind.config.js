@@ -8,16 +8,16 @@ export default {
   theme: {
     extend: {
       colors: {
-        bgApp: '#09090b',    /* Zinc-950 */
-        cardDark: '#18181b', /* Zinc-900 */
+        bgApp: '#0c1928',    /* Zinc-950 */
+        cardDark: '#142638', /* Zinc-900 */
         accent: 'var(--color-accent)',
         accentHover: 'var(--color-accent-hover)',
         textMain: '#f4f4f5', /* Zinc-100 */
-        textMuted: '#a1a1aa', /* Zinc-400 */
+        textMuted: '#b0bfd0', /* Zinc-400 */
         danger: '#ef4444',
         success: '#10b981'
       },
-      fontFamily: { sans: ['Inter', 'sans-serif'] }
+      fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
     },
   },
   plugins: [],

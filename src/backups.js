@@ -58,3 +58,66 @@ export function normalizeAndMigrateData(rawData) {
     });
     return normalized;
 }
+
+function check(ok) {
+    if (!ok) throw new Error('Dati del backup non validi');
+}
+
+function cleanCareer(raw) {
+    const data = validateCareer(raw);
+    const validId = id => Number.isSafeInteger(id) && id >= 0;
+    for (const list of [data.subjects, data.exams, data.schedule, data.deadlines]) {
+        check(list.every(item => validId(item.id)) && new Set(list.map(item => item.id)).size === list.length);
+    }
+    return {
+        subjects: data.subjects.map(({ id, name, cfu, prof }) => {
+            check(Number.isFinite(cfu) && cfu > 0);
+            return { id, name, cfu, prof: prof ?? '' };
+        }),
+        exams: data.exams.map(({ id, subjectId, date, cfu, grade, laude }) => {
+            check(validId(subjectId) && Number.isInteger(grade));
+            return { id, subjectId, date, cfu, grade, laude: laude === true };
+        }),
+        schedule: data.schedule.map(({ id, subjectId, day, time, room }) => {
+            check(validId(subjectId) && Number.isInteger(day) && day >= 1 && day <= 5);
+            return { id, subjectId, day, time, room: room ?? '' };
+        }),
+        deadlines: data.deadlines.map(({ id, date, title }) => ({ id, date, title }))
+    };
+}
+
+function cleanDiary(raw) {
+    const diary = normalizeAndMigrateData(raw);
+    return Object.fromEntries(Object.entries(diary).map(([date, entries]) => [
+        date, entries.map(({ id, partner, notes, isProtected }) => {
+            check(typeof id === 'string' || Number.isSafeInteger(id));
+            return { id, partner: partner ?? '', notes: notes ?? '', isProtected: isProtected === true };
+        })
+    ]));
+}
+
+// Never restore credentials, permissions, device registrations or sharing tokens.
+export function parseBackup(file, allowed) {
+    check(file && typeof file === 'object' && !Array.isArray(file));
+    const wrapped = 'version' in file || 'exportedAt' in file;
+    if (wrapped) check([1, 2].includes(file.version) && typeof file.exportedAt === 'string');
+    const sections = {};
+    if (wrapped && allowed.includes('profile')) {
+        const profile = file.profile ?? file.account;
+        if (profile && ('name' in profile || 'dateOfBirth' in profile)) {
+            const { name = '', dateOfBirth = '' } = profile;
+            check(typeof name === 'string' && name.length <= 150);
+            check(dateOfBirth === '' || validDate(dateOfBirth));
+            sections.profile = { name, dateOfBirth };
+        }
+        if (['auto', 'light', 'dark'].includes(file.device?.theme)) sections.theme = file.device.theme;
+    }
+    const uni = wrapped ? file.university?.uniData : 'exams' in file ? file : null;
+    const diary = wrapped ? file.loveTracker?.data : uni ? null : file;
+    if (uni && allowed.includes('university')) sections.university = cleanCareer(uni);
+    if (diary && allowed.includes('lovetracker') && Object.keys(diary).length) {
+        sections.loveTracker = cleanDiary(diary);
+    }
+    check(Object.keys(sections).length);
+    return sections;
+}

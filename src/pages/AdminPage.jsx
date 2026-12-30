@@ -1,5 +1,8 @@
+import { notify, ask } from '../feedback';
+import { Heading, Metric } from '../Widgets';
+import { Topbar } from '../Brand';
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, initializeAuth, inMemoryPersistence } from 'firebase/auth';
 import { collection, doc, setDoc, deleteDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
@@ -66,37 +69,37 @@ export default function AdminPage() {
     };
 
     const approveRequest = async (req) => {
-        if (!confirm('Creare il profilo e inviare il link per impostare la password?')) return;
+        if (!await ask('Creare il profilo e inviare il link per impostare la password?')) return;
         try {
             await createAccount(req.email, crypto.randomUUID());
             await deleteDoc(doc(db, 'registration_requests', req.id));
             await sendPasswordResetEmail(auth, req.email);
-            alert('Account creato. Email inviata.');
+            notify('Account creato. Email inviata.');
         } catch {
-            alert('Operazione incompleta. Verifica la lista utenti prima di riprovare o reinvia il reset.');
+            notify('Operazione incompleta. Verifica la lista utenti prima di riprovare o reinvia il reset.');
         }
     };
 
     const rejectRequest = async (id) => {
-        if (!confirm("Rifiutare e cancellare questa richiesta?")) return;
+        if (!await ask("Rifiutare e cancellare questa richiesta?")) return;
         try {
             await deleteDoc(doc(db, "registration_requests", id));
-        } catch (e) { alert("Errore: " + e.message); }
+        } catch (e) { notify("Errore: " + e.message); }
     };
 
     const deleteUser = async (uid) => {
-        if (confirm("Revocare l'accesso? Account Auth e sottocollezioni private resteranno archiviati.")) {
+        if (await ask("Revocare l'accesso? Account Auth e sottocollezioni private resteranno archiviati.")) {
             try {
                 await deleteDoc(doc(db, "users", uid));
-                alert("Accesso revocato.");
-            } catch (e) { alert("Errore: " + e.message); }
+                notify("Accesso revocato.");
+            } catch (e) { notify("Errore: " + e.message); }
         }
     };
 
     const resetPwd = async (email) => {
-        if (!email) return alert("Email non valida");
-        if (confirm(`Inviare reset password a ${email}?`)) {
-            try { await sendPasswordResetEmail(auth, email); alert("📧 Email inviata!"); } catch (e) { alert("Errore: " + e.message); }
+        if (!email) return notify("Email non valida");
+        if (await ask(`Inviare reset password a ${email}?`)) {
+            try { await sendPasswordResetEmail(auth, email); notify("📧 Email inviata!"); } catch (e) { notify("Errore: " + e.message); }
         }
     };
 
@@ -114,43 +117,26 @@ export default function AdminPage() {
                 allowedApps: editAllowedApps
             });
             setIsEditModalOpen(false);
-        } catch (e) { alert("Errore: " + e.message); }
+        } catch (e) { notify("Errore: " + e.message); }
     };
 
-
     return (
-        <div className="min-h-screen p-8 flex flex-col items-center overflow-y-auto">
-            <div className="fixed top-6 right-6 z-50 flex gap-2">
-                <Link to="/app" className="flex items-center gap-2 bg-[#18181b] hover:bg-[#27272a] border border-white/5 text-textMuted hover:text-white px-4 py-2 rounded-full text-xs font-semibold transition-all no-underline shadow-lg">
-                    🏠 Home
-                </Link>
-            </div>
+        <div className="workspace min-h-screen p-4 md:p-8 flex flex-col items-center overflow-y-auto">
+            <Topbar />
 
-            <div className="w-full max-w-6xl space-y-8 pt-10">
+            <div className="w-full max-w-6xl space-y-8">
 
-                <div className="flex flex-col md:flex-row justify-between items-center md:items-end gap-4 text-center md:text-left">
-                    <div>
-                        <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3"><span className="text-2xl">🛡️</span> Pannello Admin</h1>
-                        <p className="text-sm text-textMuted mt-1">Gestione centralizzata utenti Nexus</p>
-                    </div>
-                    <div className="flex gap-4">
-                        <div className="bg-white/5 px-4 py-2 rounded-xl border border-white/10">
-                            <span className="text-xs text-textMuted uppercase font-bold">Richieste</span>
-                            <p className="text-xl font-bold text-yellow-500 text-right">{pendingCount}</p>
-                        </div>
-                        <div className="bg-white/5 px-4 py-2 rounded-xl border border-white/10">
-                            <span className="text-xs text-textMuted uppercase font-bold">Utenti Attivi</span>
-                            <p className="text-xl font-bold text-white text-right">{users.length}</p>
-                        </div>
-                    </div>
+                <div className="admin-summary">
+                    <Heading page icon="admin">Amministrazione</Heading>
+                    <Metric label="Richieste" value={pendingCount} />
+                    <Metric label="Utenti" value={users.length} />
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                     {/* Add User Form */}
                     <div className="lg:col-span-1">
                         <div className="bento-card p-6 shadow-2xl h-fit border-l-4 border-l-white/20 bg-cardDark">
-                            <h2 className="text-lg font-bold text-white mb-4">➕ Aggiungi Manualmente</h2>
+                            <Heading icon="plus">Nuovo utente</Heading>
                             <form onSubmit={handleCreateUser} className="space-y-4">
                                 <div className="space-y-1">
                                     <label className="input-label">Email</label>
@@ -168,14 +154,12 @@ export default function AdminPage() {
                         </div>
                     </div>
 
-                    <div className="lg:col-span-2 flex flex-col gap-6">
+                    <div className="lg:col-span-2 flex flex-col gap-5">
 
                         {/* Requests List */}
                         {requests.length > 0 && (
                             <div className="bento-card p-6 border-l-4 border-l-yellow-500/50 bg-cardDark">
-                                <div className="flex justify-between items-center mb-4">
-                                    <h2 className="text-lg font-bold text-white flex items-center gap-2">📩 Richieste in Sospeso <span className="animate-pulse w-2 h-2 rounded-full bg-yellow-500"></span></h2>
-                                </div>
+                                <Heading icon="mail">Richieste in sospeso</Heading>
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-sm text-textMuted">
                                         <thead className="text-xs uppercase bg-white/5 text-white">
@@ -203,10 +187,8 @@ export default function AdminPage() {
                         )}
 
                         {/* Users List */}
-                        <div className="bento-card p-6 min-h-[400px] bg-cardDark">
-                            <div className="flex justify-between items-center mb-4">
-                                <h2 className="text-lg font-bold text-white">Lista Utenti</h2>
-                            </div>
+                        <div className="bento-card p-6 bg-cardDark">
+                            <Heading icon="profile">Utenti</Heading>
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-sm text-textMuted">
                                     <thead className="text-xs uppercase bg-white/5 text-white">

@@ -1,6 +1,9 @@
+import { useEffect } from 'react';
+import { activatePush, hasPush, pushStatus } from './push';
+import { notify } from './feedback';
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
-import { signOut } from 'firebase/auth';
-import { auth } from './firebase';
+import { logout } from './logout';
+
 import { ADMIN_UID } from './constants';
 import { grantedApps } from './access';
 import { useAuthGuard } from './hooks/useAuthGuard';
@@ -16,7 +19,7 @@ import ProfilePage from './pages/ProfilePage';
 function Wait({ error }) {
     return <main className="p-8 text-center" role="status">
         {error ? <>Verifica non riuscita. <button onClick={() => location.reload()}>Riprova</button>
-            <button className="ml-4" onClick={() => signOut(auth)}>Esci</button></> : 'Caricamento...'}
+            <button className="ml-4" onClick={logout}>Esci</button></> : 'Caricamento...'}
     </main>;
 }
 
@@ -29,6 +32,12 @@ function WithProfile({ user, account, page, allowedApps }) {
 
 function Authorized({ user, id, page: Page }) {
     const account = useUserData(user.uid);
+    const university = grantedApps(account.data).includes('university');
+    useEffect(() => {
+        if (!id && university && !pushStatus() && hasPush(user.uid)) {
+            activatePush(user.uid).catch(() => notify('Aggiornamento dei promemoria non riuscito.'));
+        }
+    }, [id, university, user.uid]);
     if (account.loading || account.error) return <Wait error={account.error} />;
     const allowedApps = grantedApps(account.data);
     if (id && !allowedApps.includes(id)) return <Navigate to="/app" replace />;

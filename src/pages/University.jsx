@@ -1,25 +1,28 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { signOut } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { notify, ask } from '../feedback';
+import { Heading, CareerSummary } from '../Widgets';
+import { Topbar } from '../Brand';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
+
+import { doc, getDocFromServer, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
 import { saveCareer } from '../saveCareer';
 import './University.css';
 
-import { validateCareer } from '../backups';
 import { getStats } from '../career';
 
 function nextId() {
     return crypto.getRandomValues(new Uint32Array(1))[0];
 }
 
-export default function University({ user }) {
-    const navigate = useNavigate();
+export default function University({ user, allowedApps }) {
+
     const [uniData, setUniData] = useState({ exams: [], deadlines: [], schedule: [], subjects: [] });
     const [token, setToken] = useState('');
     const [revision, setRevision] = useState(null);
     const [failed, setFailed] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [sharedBy, setSharedBy] = useState('');
     const isPublic = Boolean(token);
 
     // Modal States
@@ -51,7 +54,7 @@ export default function University({ user }) {
     const [deadTitleCustom, setDeadTitleCustom] = useState('');
     const [deadDate, setDeadDate] = useState('');
 
-    const fileInputRef = useRef(null);
+
 
     useEffect(() => {
         // Click outside listener to close menus
@@ -70,19 +73,20 @@ export default function University({ user }) {
             if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
             const data = snap.data();
             setUniData(data?.uniData ?? { exams: [], deadlines: [], schedule: [], subjects: [] });
+            setSharedBy(data?.sharedBy ?? '');
             setToken(data?.shareToken ?? '');
             setRevision(data?.revision ?? 0);
         }, () => setFailed(true));
     }, [user.uid]);
 
-    const saveToCloud = async (newData, nextToken = token) => {
+    const saveToCloud = async (newData, nextToken = token, confirmedName) => {
         if (saving || revision === null) return false;
         setSaving(true);
         try {
-            await saveCareer(db, user.uid, newData, revision, nextToken);
+            await saveCareer(db, user.uid, newData, revision, nextToken, confirmedName);
             return true;
         } catch {
-            alert('Modifica non salvata. Controlla la connessione e ricarica i dati prima di riprovare.');
+            notify('Modifica non salvata. Controlla la connessione e ricarica i dati prima di riprovare.');
             return false;
         } finally {
             setSaving(false);
@@ -93,17 +97,37 @@ export default function University({ user }) {
         const link = window.location.origin + '/university#share=' + id;
         try {
             await navigator.clipboard.writeText(link);
-            alert('Link copiato.');
+            notify('Link copiato.');
         } catch {
-            prompt('Copia il link di condivisione', link);
+            await ask('Copia il link di condivisione', link, true);
         }
     };
 
-    const toggleShare = async () => {
-        if (!confirm(isPublic ? 'Revocare il link attuale?' :
-            'Chiunque abbia il link vedr\u00e0 materie degli esami, date, CFU, voti e medie, anche dopo aggiornamenti. Continuare?')) return;
-        const nextToken = isPublic ? '' : crypto.randomUUID().replaceAll('-', '');
-        if (await saveToCloud(uniData, nextToken) && nextToken) await copyShareLink(nextToken);
+    const publishCareer = async () => {
+        let name;
+        try {
+            const profile = allowedApps.includes('profile')
+                ? (await getDocFromServer(doc(db, 'users', user.uid, 'profile', 'main'))).data()
+                : null;
+            name = profile?.name?.trim() || user.displayName?.trim();
+            if (!profile && !name) {
+                name = (await getDocFromServer(doc(db, 'users', user.uid))).data()?.name?.trim();
+            }
+        } catch {
+            notify('Impossibile leggere il nome. Controlla la connessione e riprova.');
+            return;
+        }
+        if (!name) name = (await ask('Inserisci il tuo nome per la carriera condivisa.', sharedBy))?.trim();
+        if (!name) return;
+        if (name.length > 150) return notify('Il nome può contenere al massimo 150 caratteri.');
+        if (!await ask('Chiunque abbia il link vedrà il nome “' + name +
+            '”, gli esami, le date, i CFU, i voti e le medie, anche dopo gli aggiornamenti. Continuare?')) return;
+        const id = token || crypto.randomUUID().replaceAll('-', '');
+        if (await saveToCloud(uniData, id, name)) await copyShareLink(id);
+    };
+
+    const revokeShare = async () => {
+        if (await ask('Revocare il link attuale?')) saveToCloud(uniData, '');
     };
 
     // Subjects
@@ -144,7 +168,7 @@ export default function University({ user }) {
     };
 
     const deleteSubject = async (id) => {
-        if (confirm("Eliminare questa materia?")) {
+        if (await ask("Eliminare questa materia?")) {
             if (editingSubject?.id === id) {
                 cancelSubjectEdit();
             }
@@ -173,14 +197,14 @@ export default function University({ user }) {
     };
 
     const deleteClass = async (id) => {
-        if (confirm("Rimuovere?")) {
+        if (await ask("Rimuovere la lezione dall’orario?")) {
             const newData = { ...uniData, schedule: uniData.schedule.filter(s => s.id !== id) };
             if (!await saveToCloud(newData)) return;
         }
     };
 
     const clearSchedule = async () => {
-        if (confirm("Pulire orario?")) {
+        if (await ask("Eliminare tutte le lezioni dall’orario?")) {
             const newData = { ...uniData, schedule: [] };
             if (!await saveToCloud(newData)) return;
         }
@@ -204,7 +228,7 @@ export default function University({ user }) {
     };
 
     const deleteExam = async (id) => {
-        if (confirm("Eliminare?")) {
+        if (await ask("Eliminare questo esame dal libretto?")) {
             const newData = { ...uniData, exams: uniData.exams.filter(e => e.id !== id) };
             if (!await saveToCloud(newData)) return;
         }
@@ -241,31 +265,6 @@ export default function University({ user }) {
         if (!await saveToCloud(newData)) return;
     };
 
-    // Import/Export
-    const exportData = () => {
-        if (!confirm('Il backup contiene dati personali in chiaro. Salvarlo su questo dispositivo?')) return;
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([JSON.stringify(uniData)], { type: "application/json" }));
-        a.download = "university_backup.json";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    };
-
-    const importData = (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const r = new FileReader();
-        r.onload = async (ev) => {
-            try {
-                const imported = validateCareer(JSON.parse(ev.target.result));
-                if (confirm(isPublic ? 'Sostituire i dati e aggiornare anche gli esami condivisi?' : 'Sovrascrivere i dati correnti?')) {
-                    if (!await saveToCloud(imported)) return;
-                    alert("Importato!");
-                }
-            } catch { alert("Errore file."); }
-        };
-        r.readAsText(file);
-    };
 
     // Stats
     // Calculate sorted unique times for the grid view
@@ -300,94 +299,42 @@ export default function University({ user }) {
     if (failed) return <p role="alert">Caricamento non riuscito. <Link to="/app">Torna alla home</Link></p>;
     if (revision === null) return <p role="status">Caricamento...</p>;
 
-    // Style override for University - Indigo
-    const pageStyle = {
-        '--color-accent': '#6366f1', // Indigo-500
-        '--color-accent-hover': '#4f46e5', // Indigo-600
-    };
+
 
     return (
-        <div inert={saving} aria-busy={saving} className="min-h-screen p-4 md:p-8 flex flex-col items-center" style={pageStyle}>
-            <div className="fixed top-6 right-6 z-50 flex gap-2">
-                <Link to="/app" className="btn-secondary rounded-full px-4 py-2 text-xs font-semibold no-underline shadow-lg bg-cardDark hover:bg-white/10">
-                    🏠 Home
-                </Link>
-                <button onClick={() => signOut(auth).then(() => navigate('/'))} className="btn-secondary rounded-full px-4 py-2 text-xs font-semibold shadow-lg bg-cardDark hover:bg-red-500/10 hover:text-red-400">
-                    Esci
-                </button>
-            </div>
+        <div inert={saving} aria-busy={saving} className="workspace min-h-screen p-4 md:p-8 flex flex-col items-center" data-app="uni">
+            <Topbar />
 
-            <div className="max-w-7xl w-full grid grid-cols-1 lg:grid-cols-4 gap-6 pt-16 md:pt-0">
+            <div className="widget-layout study-layout">
 
-                {/* SIDEBAR */}
-                <div className="col-span-1 lg:col-span-1 flex flex-col gap-6">
-                    <div className="bento-card p-6 bg-cardDark border border-white/5 rounded-[24px]">
-                        <h1 className="text-3xl font-bold text-white mb-1 tracking-tight">Uni<span className="text-accent">Tracker</span></h1>
-                        <p className="text-textMuted text-xs font-medium uppercase tracking-widest mb-6">Gestione Carriera</p>
-
-                        <div className="grid grid-cols-2 gap-3 mb-6">
-                            <a href="https://univpm.esse3.cineca.it/" target="_blank" rel="noreferrer" className="flex flex-col items-center justify-center p-4 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 hover:bg-blue-500/20 transition-all group no-underline">
-                                <span className="text-xl mb-1">🎓</span>
-                                <span className="text-xs font-bold">ESSE3</span>
-                            </a>
-                            <a href="https://learn.univpm.it/" target="_blank" rel="noreferrer" className="flex flex-col items-center justify-center p-4 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-400 hover:bg-orange-500/20 transition-all group no-underline">
-                                <span className="text-xl mb-1">📚</span>
-                                <span className="text-xs font-bold">LEARN</span>
-                            </a>
+                <Heading page icon="university">Università</Heading>
+                <div className="widget-stack">
+                    <CareerSummary stats={stats} />
+                    <div className="bento-card">
+                        <Heading icon="share">Accesso e link</Heading>
+                        <div className="widget-actions portals">
+                            <a href="https://univpm.esse3.cineca.it/" target="_blank" rel="noreferrer">ESSE3 ↗</a>
+                            <a href="https://learn.univpm.it/" target="_blank" rel="noreferrer">LEARN ↗</a>
                         </div>
 
-                        <div className="mb-6 p-4 rounded-xl border border-white/10 bg-white/5">
-                            <h3 className="text-[10px] text-textMuted uppercase font-bold mb-3">Condivisione Carriera</h3>
-                            {isPublic ? (
-                                <div className="flex flex-col gap-2">
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-                                        <span className="text-xs font-bold text-white">Carriera Pubblica</span>
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <button onClick={() => copyShareLink()} className="w-full btn-secondary text-xs">🔗 Copia Link</button>
-                                        <button onClick={toggleShare} className="w-full btn-secondary text-yellow-400 hover:text-yellow-300 border-yellow-500/20 hover:bg-yellow-500/10 text-xs">🔒 Rendi Privato</button>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="flex flex-col gap-2">
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                                        <span className="text-xs font-bold text-white">Carriera Privata</span>
-                                    </div>
-                                    <button onClick={toggleShare} className="w-full btn-primary bg-accent hover:bg-accentHover text-white border-transparent text-xs gap-2">🌐 Rendi Pubblica</button>
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="space-y-4">
-                            <div>
-                                <div className="flex justify-between items-end mb-2">
-                                    <span className="text-xs font-bold text-textMuted uppercase">Progresso Laurea</span>
-                                    <span className="text-accent font-bold">{Math.round(stats.percent)}%</span>
-                                </div>
-                                <div className="w-full bg-white/5 rounded-full h-2 overflow-hidden">
-                                    <div className="bg-accent h-full rounded-full transition-all duration-1000" style={{ width: `${stats.percent}%` }}></div>
-                                </div>
-                            </div>
-
-                            <div className="bg-black/20 p-4 rounded-xl border border-white/5 flex justify-between items-center">
-                                <div><p className="text-[10px] text-textMuted uppercase font-bold">CFU Acquisiti</p><p className="text-2xl font-bold text-white">{stats.totalCfu}</p></div>
-                                <div className="text-right"><p className="text-[10px] text-textMuted uppercase font-bold">Obiettivo</p><p className="text-sm font-bold text-textMuted">/ 180</p></div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <div className="bg-black/20 p-3 rounded-xl border border-white/5"><p className="text-[10px] text-textMuted uppercase font-bold">Media Pond.</p><p className="text-lg font-bold text-accent">{stats.weightedAvg}</p></div>
-                                <div className="bg-black/20 p-3 rounded-xl border border-white/5"><p className="text-[10px] text-textMuted uppercase font-bold">Media Aritm.</p><p className="text-lg font-bold text-white">{stats.arithmeticAvg}</p></div>
-                            </div>
+                        <div className="share-state">
+                            <span className="break-words min-w-0">
+                                {isPublic ? (sharedBy ? 'Condivisa da ' + sharedBy : 'Link senza nome') : 'Carriera privata'}
+                            </span>
+                            <div className="widget-actions">
+                                {isPublic && sharedBy && <button onClick={() => copyShareLink()}>Copia link</button>}
+                                <button onClick={publishCareer}>
+                                    {!isPublic ? 'Condividi' : sharedBy ? 'Aggiorna nome' : 'Aggiungi nome'}
+                                </button>
+                                {isPublic && <button onClick={revokeShare}>Revoca link</button>}
                             </div>
                         </div>
-
-                    <div className="bento-card p-6 flex-grow bg-cardDark border border-white/5 rounded-[24px]">
-                        <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-4 flex items-center gap-2">🔔 Scadenze</h3>
+                    </div>
+                    <div className="bento-card">
+                        <Heading icon="clock">Scadenze</Heading>
                         <form onSubmit={addDeadline} className="flex flex-col gap-2 mb-4">
                             <select value={deadSubjectSelect} onChange={e => setDeadSubjectSelect(e.target.value)} className="input-field bg-black/20">
-                                <option value="custom">📝 Altro / Personale</option>
+                                <option value="custom">Altro / Personale</option>
                                 <option disabled>──────────</option>
                                 {uniData.subjects?.filter(s => !uniData.exams?.some(e => e.subjectId === s.id)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                             </select>
@@ -396,7 +343,7 @@ export default function University({ user }) {
                             )}
                             <div className="flex gap-2">
                                 <input type="date" value={deadDate} onChange={e => setDeadDate(e.target.value)} required className="input-field bg-black/20 flex-1" />
-                                <button type="submit" className="btn-primary px-3 py-2 text-xs">+</button>
+                                <button type="submit" aria-label="Aggiungi scadenza" className="btn-primary px-3 py-2 text-xs">+</button>
                             </div>
                         </form>
                         <div className="flex flex-col gap-2 overflow-y-auto max-h-[300px]">
@@ -412,18 +359,16 @@ export default function University({ user }) {
                 </div>
 
                 {/* MAIN CONTENT */}
-                <div className="col-span-1 lg:col-span-3 flex flex-col gap-6">
+                <div className="widget-stack">
 
                     {/* SCHEDULE */}
-                    <div className="bento-card p-6 relative bg-cardDark border border-white/5 rounded-[24px]">
-                        <div className="flex justify-between items-center mb-6 border-b border-white/5 pb-4">
-                            <div className="flex items-center gap-3">
-                                <h3 className="text-sm font-bold text-white uppercase tracking-wider">Orario Lezioni</h3>
-                                <button onClick={() => setIsSubjectModalOpen(true)} className="text-[10px] bg-white/5 hover:bg-white/10 border border-white/10 text-textMuted hover:text-white px-3 py-1.5 rounded-lg font-semibold transition flex items-center gap-1">📚 Catalogo Materie</button>
-                            </div>
-                            <div className="flex gap-2">
-                                <button onClick={clearSchedule} className="text-xs bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 px-3 py-1.5 rounded-lg font-bold transition flex items-center gap-1" title="Pulisci Orario">♻️ Reset</button>
-                                <button onClick={() => setIsClassModalOpen(true)} className="text-xs bg-accent hover:bg-accentHover text-white px-3 py-1.5 rounded-lg font-bold transition">+ Lezione</button>
+                    <div className="bento-card">
+                        <div className="widget-row">
+                            <Heading icon="calendar">Orario lezioni</Heading>
+                            <div className="widget-actions">
+                                <button onClick={() => setIsSubjectModalOpen(true)}>Materie</button>
+                                <button onClick={clearSchedule} className="remove">Reset</button>
+                                <button onClick={() => setIsClassModalOpen(true)} className="highlight">+ Lezione</button>
                             </div>
                         </div>
 
@@ -492,10 +437,12 @@ export default function University({ user }) {
                     </div>
 
                     {/* EXAMS */}
-                    <div className="bento-card p-6 bg-cardDark border border-white/5 rounded-[24px]">
-                        <div className="flex justify-between items-center mb-4">
-                            <h3 className="text-sm font-bold text-white uppercase tracking-wider">Libretto Universitario</h3>
-                            <button onClick={() => setShowExamForm(!showExamForm)} className="text-xs bg-white/5 hover:bg-white/10 border border-white/10 text-white px-3 py-1.5 rounded-lg font-bold transition">Registra Esame</button>
+                    <div className="bento-card">
+                        <div className="widget-row">
+                            <Heading icon="book">Libretto</Heading>
+                            <div className="widget-actions">
+                                <button onClick={() => setShowExamForm(!showExamForm)} className="highlight">{showExamForm ? 'Chiudi' : '+ Esame'}</button>
+                            </div>
                         </div>
 
                         {showExamForm && (
@@ -574,19 +521,6 @@ export default function University({ user }) {
                                     )}
                                 </tbody>
                             </table>
-                        </div>
-                    </div>
-                </div>
-
-                {/* BACKUP SECTION - AT THE BOTTOM */}
-                <div className="col-span-1 lg:col-span-4 mt-8 mb-8 flex justify-center w-full">
-                    <div className="bento-card p-6 w-full max-w-md bg-cardDark border border-white/5 rounded-[24px] text-center">
-                        <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-4">Gestione Dati Locali</h3>
-                        <p className="text-xs text-textMuted mb-6">Esporta un backup dei tuoi dati o importane uno esistente. Attenzione: l'importazione sovrascriverà i dati correnti sul cloud.</p>
-                        <div className="grid grid-cols-2 gap-3">
-                            <button onClick={exportData} className="btn-secondary py-3 text-xs flex items-center justify-center gap-2">📤 Esporta JSON</button>
-                            <button onClick={() => fileInputRef.current.click()} className="btn-secondary py-3 text-xs flex items-center justify-center gap-2">📥 Importa JSON</button>
-                            <input type="file" ref={fileInputRef} accept=".json" className="hidden" onChange={importData} />
                         </div>
                     </div>
                 </div>
@@ -781,7 +715,7 @@ export default function University({ user }) {
                                         <option value="5">Venerdì</option>
                                     </select>
                                 </div>
-                                <div><label className="input-label">Orario</label><input type="text" value={classTime} onChange={e => setClassTime(e.target.value)} placeholder="09:00 - 11:00" required className="input-field" /></div>
+                                <div><label className="input-label">Orario</label><input type="text" value={classTime} onChange={e => setClassTime(e.target.value)} placeholder="09:00 - 11:00" pattern="([01]?[0-9]|2[0-3])[:.][0-5][0-9]( *(?:-|–) *.*)?" title="Orario di inizio, ad esempio 09:00 o 09:00 - 11:00" required className="input-field" /></div>
                             </div>
                             <div><label className="input-label">Aula (Opzionale)</label><input type="text" value={classRoom} onChange={e => setClassRoom(e.target.value)} placeholder="Aula A1" className="input-field" /></div>
                             <div className="flex gap-2 pt-2">

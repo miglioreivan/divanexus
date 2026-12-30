@@ -1,4 +1,4 @@
-# Nexus
+# divanexus
 
 Applicazione React e Vite con Firebase Authentication e Cloud Firestore.
 Usare Node 22.12+ e configurare le variabili VITE_FIREBASE_* indicate in
@@ -45,7 +45,7 @@ firebase deploy --only firestore:rules --project ID_PROGETTO
 5. Verificare con due account separati i permessi, la revoca e il recupero password.
    I vecchi link ?shared=UID non funzionano con la nuova versione. Generare un
    nuovo link dalla pagina universitaria. Il frammento #share= contiene un token
-   riservato. Chiunque lo riceve vede gli esami e i successivi aggiornamenti.
+   riservato. Chiunque lo riceve vede il nome confermato, gli esami e i successivi aggiornamenti.
    Revocare il link dalla pagina prima di sospendere temporaneamente university,
    altrimenti il link torna disponibile quando si riabilita il permesso.
 
@@ -57,3 +57,64 @@ diario e della carriera richiedono rete e rifiutano revisioni superate.
 La revoca amministrativa rimuove il documento di accesso, lasciando intatti
 l'account Auth e le sottocollezioni. La richiesta di accesso pubblica contiene
 email e motivazione. Le regole limitano i campi, ma non la frequenza delle richieste.
+
+## Installazione su telefono
+
+Pubblicare la cartella dist sulla radice di un dominio HTTPS. Per una prova
+locale usare npm run build e poi npm run preview su localhost. Il service
+worker si attiva nella build di produzione. Non salva dati privati o risposte
+Firebase e mostra una pagina di cortesia se manca la rete alla navigazione.
+
+Su Android usare Installa o il menu del browser. Su iPhone aprire in Safari,
+scegliere Condividi e Aggiungi alla schermata Home. Il collegamento apre /app
+e richiede il login se non esiste una sessione.
+
+Per i link esistenti usare “Aggiungi nome” in Università. “Aggiorna nome” sincronizza il nome dal profilo senza cambiare il link.
+
+## Preferenze e archivio
+
+Il tema automatico segue il sistema. La scelta vale sul dispositivo corrente e
+si modifica dal profilo.
+
+L'archivio JSON include identità, metadati, permessi, dati delle app autorizzate,
+preferenze di questo dispositivo e stato della condivisione. Le app non abilitate
+sono indicate in disabledApps. Nessuna lettura amministrativa viene eseguita.
+Non contiene password o token di autenticazione, push o condivisione.
+Conservare il file in un luogo sicuro. Importazione ed esportazione sono disponibili solo in Profilo → Preferenze e dati. Sono supportati i file JSON singoli e gli archivi multipli. Il ripristino sostituisce la carriera e aggiorna gli eventuali link già attivi. Nel diario sostituisce solo le date del file. Il profilo ripristina nome, data di nascita e tema. Email, password, ruoli e autorizzazioni non vengono importati.
+
+## Attivazione delle notifiche
+
+Il frontend su Vercel richiede Firebase Cloud Messaging, Cloud Functions di
+seconda generazione e Cloud Scheduler nel medesimo progetto Firebase.
+
+1. Verificare che il progetto disponga del piano Blaze, di FCM HTTP v1,
+   FCM Registration API e Cloud Scheduler. Verificare i costi prima di pubblicare.
+2. In Firebase Console, impostazioni progetto, Cloud Messaging, certificati
+   Web Push, generare o selezionare la coppia VAPID. Impostare solo la chiave
+   pubblica in VITE_FIREBASE_VAPID_KEY su Vercel e nel file .env per le prove.
+   Nessuna chiave privata deve essere copiata nel frontend.
+3. Con Node 22 e Firebase CLI autenticata, dalla radice del progetto eseguire
+
+```sh
+npm --prefix functions install
+firebase deploy --only functions:reminderDevice,functions:universityReminders --project ID_PROGETTO
+npm run build
+```
+
+4. Pubblicare la nuova build in HTTPS. Le funzioni usano europe-west1.
+   La raccolta reminderDevices è riservata al backend Admin SDK, senza accesso
+   diretto ai client. Non richiede nuove regole di lettura o scrittura.
+5. Su iPhone con iOS 16.4 o successivo, in Safari scegliere Condividi e Aggiungi
+   alla schermata Home. Aprire dall'icona e premere Attiva su questo dispositivo.
+   Ripetere per ogni dispositivo. La richiesta di autorizzazione è di sistema.
+6. Per verificare la consegna creare una lezione di prova tra 15 minuti,
+   chiudere l'app e attendere un ciclo. Controllare i log delle due funzioni
+   in caso di mancato invio. Disattivare le notifiche prima di cedere il dispositivo.
+
+Il job programmato ogni 5 minuti legge i dispositivi registrati e i documenti
+utente e carriera degli iscritti. Questa scelta è pensata per pochi utenti e
+comporta letture Firestore anche in assenza di lezioni. Gli orari sono settimanali
+finché le lezioni restano nel calendario, fuso Europe/Rome. Sono supportati
+09:00 e 09:00 - 11:00. Le lezioni allo stesso orario producono un unico avviso.
+Le scadenze di domani vengono raggruppate alle 09:00. La consegna può subire ritardi.
+Il titolo di una scadenza, la materia e l'aula non sono inviati a FCM.

@@ -27,9 +27,10 @@ export function getStats(data) {
 
 
 
-export function publicCareer({ exams = [], subjects = [] }) {
+export function publicCareer({ exams = [], subjects = [] }, sharedBy = "") {
     const names = new Map(subjects.map(({ id, name }) => [id, name]));
     return {
+        ...(sharedBy ? { sharedBy } : {}),
         exams: exams.map(({ subjectId, date, cfu, grade, laude }) => {
             const subject = names.get(subjectId) ?? '-';
             if (typeof subject !== 'string' || typeof date !== 'string' ||

@@ -1,11 +1,14 @@
+import Preferences from '../Preferences';
+import { Heading } from '../Widgets';
+import { Topbar } from '../Brand';
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { signOut, updateEmail, updatePassword } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase';
 
-export default function ProfilePage({ user, userData }) {
-    const navigate = useNavigate();
+import { updateEmail, updatePassword } from 'firebase/auth';
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+
+export default function ProfilePage({ user, userData, allowedApps }) {
+
     const [name, setName] = useState(userData.name ?? '');
     const [dob, setDob] = useState(userData.dateOfBirth ?? '');
     const [email, setEmail] = useState(user.email ?? '');
@@ -52,39 +55,16 @@ export default function ProfilePage({ user, userData }) {
 
 
 
-    // Style override for Profile - Teal
-    const pageStyle = {
-        '--color-accent': '#14b8a6', // Teal-500
-        '--color-accent-hover': '#0d9488', // Teal-600
-    };
-
     return (
-        <div className="min-h-screen p-4 md:p-8 flex flex-col items-center justify-center transition-opacity duration-300" style={pageStyle}>
+        <div className="workspace min-h-screen p-4 md:p-8 flex flex-col items-center justify-center transition-opacity duration-300" data-app="profile">
             
-            <div className="fixed top-6 right-6 z-50 flex gap-2">
-                <Link to="/app" className="btn-secondary rounded-full px-4 py-2 text-xs font-semibold no-underline shadow-lg bg-cardDark hover:bg-white/10">
-                    🏠 Home
-                </Link>
-                <button
-                    onClick={() => signOut(auth).then(() => navigate('/'))}
-                    className="btn-secondary rounded-full px-4 py-2 text-xs font-semibold shadow-lg bg-cardDark hover:bg-red-500/10 hover:text-red-400"
-                >
-                    Esci
-                </button>
-            </div>
+            <Topbar />
 
-            <div className="w-full max-w-md space-y-6">
-                
-                <div className="text-center space-y-2 mb-8">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-teal-500/10 border border-teal-500/20 mb-4 shadow-2xl text-teal-400">
-                        <span className="text-3xl">👤</span>
-                    </div>
-                    <h1 className="text-3xl font-bold tracking-tight text-white">Profilo Personale</h1>
-                    <p className="text-sm text-textMuted">Gestisci i tuoi dati e le credenziali di accesso</p>
-                </div>
-
-                <div className="bento-card p-5 md:p-8 shadow-2xl bg-cardDark border border-white/10 w-full overflow-hidden">
+            <div className="w-full max-w-xl">
+                <Heading page icon="profile">Profilo</Heading>
+                <div className="bento-card mt-5">
                     <form onSubmit={handleSave} className="space-y-4">
+                        <Heading icon="profile">Dati personali</Heading>
                         
                         <div className="space-y-1">
                             <label htmlFor="profile-text" className="input-label">Nome Completo</label>
@@ -107,7 +87,8 @@ export default function ProfilePage({ user, userData }) {
                             />
                         </div>
 
-                        <hr className="border-white/5 my-4" />
+                        <hr className="border-white/10 my-4" />
+                        <Heading icon="admin">Credenziali di accesso</Heading>
 
                         <div className="space-y-1">
                             <label htmlFor="profile-email" className="input-label">Email di Accesso</label>
@@ -140,12 +121,17 @@ export default function ProfilePage({ user, userData }) {
                             type="submit"
                             disabled={isSaving}
                             style={{ opacity: isSaving ? 0.7 : 1, pointerEvents: isSaving ? 'none' : 'auto' }}
-                            className="w-full bg-white hover:bg-gray-200 text-black font-bold py-3 rounded-xl transition-all active:scale-95 shadow-lg shadow-white/5 mt-4"
+                            className="btn-primary w-full mt-4"
                         >
-                            {isSaving ? <span className="animate-pulse">Salvataggio...</span> : "Salva Modifiche"}
+                            {isSaving ? <span className="animate-pulse">Salvataggio...</span> : "Salva modifiche"}
                         </button>
                     </form>
                 </div>
+                <Preferences user={user} allowedApps={allowedApps} onRestore={profile => {
+                    setName(profile.name);
+                    setDob(profile.dateOfBirth);
+                    setStatusMsg({ text: '', type: '' });
+                }} />
 
             </div>
         </div>

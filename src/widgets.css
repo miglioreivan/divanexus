@@ -1,0 +1,130 @@
+.widget-layout,.widget-stack,.diary-stats,.metric-grid,.admin-summary {
+    display:grid;
+    gap:20px;
+    align-items:start;
+    min-width:0;
+}
+.widget-layout { width:min(100%,1120px); grid-template-columns:minmax(305px, 30%) minmax(0,1fr) }
+.diary-layout { max-width:980px }
+.widget-stack { grid-template-columns:minmax(0,1fr) }
+.workspace:not(.dashboard) .topbar { max-width:1120px }
+.workspace .bento-card,.tile {
+    --tone:var(--tint,var(--color-accent));
+    border:1px solid #ffffff1a;
+    border-radius:22px;
+    background:linear-gradient(130deg,color-mix(in srgb,var(--tone) 5%,transparent),transparent 55%),#142638;
+    box-shadow:0 6px 22px #04101d18;
+    padding:23px;
+    min-width:0;
+}
+.tile { isolation:isolate; overflow:hidden; gap:24px }
+.tile::before {
+    content:""; position:absolute; inset:0; z-index:-1;
+    background:repeating-radial-gradient(ellipse 52% 85% at 108% -12%,transparent 0 11px,var(--tone) 12px,transparent 13px);
+    mask-image:radial-gradient(ellipse at right top,#000 0%,transparent 64%);
+    opacity:.32;
+}
+.tile:hover,.tile:focus-visible { border-color:var(--tone) }
+.tile > svg { color:var(--tone) }
+.tile h3 { letter-spacing:-.032em; color:var(--paper) }
+.widget-layout > .app-title { grid-column:1/-1 }
+.app-title,.widget-title,.widget-row,.widget-actions,.career-progress > div,.metric span,.share-state {
+    display:flex; align-items:center;
+}
+.app-title,.widget-title { color:var(--paper); gap:12px; font-weight:680; line-height:1.2; letter-spacing:-.035em }
+.app-title { font-size:clamp(25px,3vw,34px) }
+.widget-title { font-size:19px; margin-bottom:18px }
+.widget-icon {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:38px; height:38px; border-radius:12px;
+    color:var(--tint,var(--color-accent));
+    background:color-mix(in srgb,currentColor 12%,transparent);
+    border:1px solid color-mix(in srgb,currentColor 14%,transparent);
+}
+.app-title .widget-icon,.tile .widget-icon { width:48px; height:48px; border-radius:15px }
+.app-title svg { width:26px; height:26px }
+.widget-row,.career-progress > div,.metric span,.share-state { justify-content:space-between }
+.widget-row,.widget-actions,.share-state { gap:10px; flex-wrap:wrap }
+.widget-row { margin-bottom:18px }
+.widget-row .widget-title { margin:0 }
+.widget-actions { gap:8px }
+.widget-actions :is(a,button) {
+    display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:0 13px;
+    min-height:40px; font-weight:600; font-size:13px;
+    color:#ecf2fa; border-radius:12px; background:#ffffff0a; border:1px solid #ffffff1f;
+}
+.widget-actions svg { width:17px }
+.widget-actions .highlight { background:var(--color-accent); color:#091827 }
+.widget-actions .remove { color:#ffa3af }
+.widget-actions :is(a,button):hover,button.metric:hover { border-color:var(--color-accent); filter:brightness(1.12) }
+.metric-grid,.diary-stats { gap:10px }
+.metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.metric-grid .metric:first-child { grid-column:1/-1 }
+.metric,.share-state {
+    text-align:left; background:#0b1c2db3; border:1px solid #ffffff10; padding:15px; border-radius:15px;
+}
+.metric span,.career-progress,.share-state { color:#b9c9d9; font-size:13px; font-weight:520 }
+.metric span { line-height:1.35 }
+.metric strong,.career-progress strong { font-variant-numeric:tabular-nums; color:var(--color-accent) }
+.metric strong { display:block; font-size:27px; letter-spacing:-.035em; line-height:1.15; margin-top:7px }
+.metric small { color:var(--muted); font-size:14px; font-weight:500; letter-spacing:0 }
+.metric svg { color:var(--color-accent); width:17px }
+.metric-grid .metric { padding:12px }
+.metric-grid .metric:not(:first-child) strong { font-size:23px }
+.career-progress { margin-bottom:16px }
+.track { height:7px; border-radius:8px; overflow:hidden; background:#ffffff16; margin-top:9px }
+.track div { height:100%; background:var(--color-accent); border-radius:inherit }
+.portals a,.share-state button { flex:1 }
+.share-state { margin-top:12px; padding:12px }
+.share-state .widget-actions { width:100% }
+.admin-summary { grid-template-columns:1fr repeat(2, minmax(128px,16%)); align-items:center }
+.workspace .bento-card th { color:#c2d2e3; font-size:12px; letter-spacing:.02em; text-transform:none }
+.workspace .bento-card td { font-variant-numeric:tabular-nums }
+.workspace .bento-card .input-label { font-size:13px; font-weight:550; letter-spacing:0; text-transform:none }
+.workspace .bg-accent.text-white { color:#081827 }
+.diary-calendar .widget-actions button { padding:0; width:40px }
+.diary-calendar .day-cell { border:1px solid #ffffff08; border-radius:12px }
+.diary-calendar .day-cell:hover { border-color:var(--color-accent) }
+.diary-calendar .day-cell > span { font-size:12px }
+@media(max-width:1000px){
+    .widget-layout { grid-template-columns:minmax(0,1fr) }
+    .diary-stats { grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch }
+    .study-layout .widget-stack:first-of-type { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .study-layout .widget-stack:first-of-type > :last-child { grid-column:1/-1 }
+    .widget-actions :is(a,button) { min-height:44px }
+}
+@media(max-width:800px){
+    .tile { gap:14px; padding:18px 15px }
+    .tile::before { mask-image:radial-gradient(ellipse 32% 100% at right top,#000,transparent) }
+    .workspace .bento-card { padding:17px; border-radius:19px }
+    .widget-layout,.widget-stack,.admin-summary { gap:14px }
+    .widget-actions :is(a,button) { padding-inline:11px }
+    .widget-title { font-size:18px; gap:9px }
+    .app-title .widget-icon { width:42px; height:42px }
+    .admin-summary { grid-template-columns:1fr 1fr }
+    .admin-summary h1 { grid-column:1/-1 }
+}
+@media(max-width:640px){
+    .study-layout .widget-stack:first-of-type,.diary-stats { grid-template-columns:minmax(0,1fr) }
+    .diary-stats .metric { display:flex; align-items:center; justify-content:space-between; padding:12px }
+    .diary-stats .metric strong { font-size:21px; margin:0 }
+    .diary-stats .metric span { gap:10px }
+    .diary-calendar .day-cell { border-radius:9px }
+    .diary-calendar .widget-title { font-size:16px }
+    .diary-calendar .widget-actions { gap:4px }
+    .widget-row:has(.remove) .widget-actions { width:100% }
+    .widget-row:has(.remove) button { flex:auto }
+}
+@media(max-width:370px){
+    .diary-calendar .widget-icon { display:none }
+    .workspace .bento-card { padding:14px }
+    .metric-grid .metric span { min-height:35px }
+    .metric-grid .metric:first-child span { min-height:auto }
+}
+
+.workspace .input-field::placeholder { color:#91a5ba; opacity:1 }
+@media(max-width:540px) {
+    .study-layout .bento-card :is(td,th) { padding-inline:5px; font-size:12px }
+    .study-layout .shared-exams td:nth-child(2) { overflow-wrap:anywhere }
+    .shared-exams td:first-child { white-space:nowrap; font-family:inherit }
+}

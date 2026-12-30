@@ -42,3 +42,9 @@ test('Invalid imports fail before saving, legacy entries are migrated', () => {
     const result = normalizeAndMigrateData({ senza_data: [{ location: 'Test', partner: 'A' }] });
     assert.equal(result.senza_data[0].notes, 'Luogo: Test');
 });
+
+test('Only the confirmed owner name is added to the shared career', () => {
+    const data = { name: 'Private', email: 'private@example.org', sharedBy: 'Imported', dateOfBirth: '2000-01-01' };
+    assert.deepEqual(publicCareer(data, 'Ivan Migliore'), { exams: [], sharedBy: 'Ivan Migliore' });
+    assert.deepEqual(publicCareer(data), { exams: [] });
+});

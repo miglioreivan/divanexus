@@ -1,9 +1,12 @@
+import { notify, ask } from '../feedback';
+import { Heading, Metric } from '../Widgets';
+import { Topbar, Icon } from '../Brand';
 import { normalizeAndMigrateData } from '../backups';
-import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { signOut } from 'firebase/auth';
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+
 import { doc, runTransaction, onSnapshot, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { db } from '../firebase';
 import './LoveTracker.css';
 
 const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
@@ -27,8 +30,7 @@ export default function LoveTracker({ user }) {
     const [isBodyCountModalOpen, setIsBodyCountModalOpen] = useState(false);
     const [selectedPartnerName, setSelectedPartnerName] = useState(null);
 
-    const navigate = useNavigate();
-    const fileInputRef = useRef(null);
+
 
     const saveToCloud = async (newData) => {
         if (saving || revision === null) return false;
@@ -42,7 +44,7 @@ export default function LoveTracker({ user }) {
             });
             return true;
         } catch {
-            alert('Modifica non salvata. Verifica la connessione e ricarica prima di riprovare.');
+            notify('Modifica non salvata. Verifica la connessione e ricarica prima di riprovare.');
             return false;
         } finally {
             setSaving(false);
@@ -99,6 +101,7 @@ export default function LoveTracker({ user }) {
     };
 
     const handleDeleteEntry = async (id) => {
+        if (!await ask('Eliminare questa voce dal diario?')) return;
         const newData = { ...dataStore };
         if (!newData[selectedDateKey]) return;
 
@@ -219,32 +222,6 @@ export default function LoveTracker({ user }) {
         resetForm();
     };
 
-    const exportData = () => {
-        if (!confirm('Il backup contiene dati personali in chiaro. Salvarlo su questo dispositivo?')) return;
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([JSON.stringify(dataStore)], { type: "application/json" }));
-        a.download = "love_backup.json";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    };
-
-    const importData = (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const r = new FileReader();
-        r.onload = async (ev) => {
-            try {
-                const entries = normalizeAndMigrateData(JSON.parse(ev.target.result));
-                if (!confirm('I giorni presenti nel backup sostituiranno le voci delle stesse date. Continuare?')) return;
-                const newData = { ...dataStore, ...entries };
-                if (!await saveToCloud(newData)) return;
-                alert("Importato con successo!");
-            } catch {
-                alert("Errore file.");
-            }
-        };
-        r.readAsText(file);
-    };
 
     // Calendar Generation
     const daysInMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
@@ -265,7 +242,7 @@ export default function LoveTracker({ user }) {
         const cellBorder = active ? 'border-accent/30 bg-white/10' : 'border-transparent bg-white/5 hover:bg-white/10';
 
         calendarCells.push(
-            <div
+            <button type="button" aria-label={dateKey}
                 key={day}
                 onClick={() => openModal(dateKey)}
                 className={`day-cell relative flex flex-col justify-between p-2 cursor-pointer ${cellBorder}`}
@@ -282,72 +259,41 @@ export default function LoveTracker({ user }) {
                         <span className={`text-2xl ${symbolColor}/70 absolute translate-x-1.5 translate-y-1 z-10`}>{symbol}</span>
                     </div>
                 )}
-            </div>
+            </button>
         );
     }
 
     if (failed) return <p role="alert">Dati non disponibili. <Link to="/app">Torna alla home</Link></p>;
     if (revision === null) return <p role="status">Caricamento...</p>;
 
-    // Style override for LoveTracker - Rose
-    const pageStyle = {
-        '--color-accent': '#e11d48', // Rose-600
-        '--color-accent-hover': '#be123c', // Rose-700
-    };
+
 
     return (
-        <div inert={saving} aria-busy={saving} className={`min-h-screen p-4 md:p-8 flex flex-col items-center justify-start md:justify-center overflow-y-auto transition-opacity duration-300 opacity-100`} style={pageStyle}>
+        <div inert={saving} aria-busy={saving} className={`workspace min-h-screen p-4 md:p-8 flex flex-col items-center justify-start overflow-y-auto transition-opacity duration-300 opacity-100`} data-app="diary">
 
-            <div className="fixed top-6 right-6 z-50 flex gap-2">
-                <Link to="/app" className="btn-secondary rounded-full px-4 py-2 text-xs font-semibold no-underline shadow-lg bg-cardDark hover:bg-white/10">
-                    🏠 Home
-                </Link>
-                <button
-                    onClick={() => signOut(auth).then(() => navigate('/'))}
-                    className="btn-secondary rounded-full px-4 py-2 text-xs font-semibold shadow-lg bg-cardDark hover:bg-red-500/10 hover:text-red-400"
-                >
-                    Esci
-                </button>
-            </div>
+            <Topbar />
 
-            <div className="max-w-5xl w-full grid grid-cols-1 md:grid-cols-3 gap-6 pt-16 md:pt-0">
+            <div className="widget-layout diary-layout">
+                <Heading icon="lovetracker" page>Love Tracker</Heading>
 
-                {/* Sidebar Stats */}
-                <div className="bento-card col-span-1 md:col-span-1 p-8 flex flex-col h-full">
-                    <div className="flex flex-col gap-6">
-                        <div>
-                            <h1 className="text-3xl font-bold text-white mb-1 tracking-tight">Love<span className="text-accent">Tracker</span></h1>
-                            <p className="text-textMuted text-xs font-medium uppercase tracking-widest">Diario Personale</p>
+                <div className="diary-column">
+                    <section className="bento-card">
+                        <Heading icon="chart">Statistiche</Heading>
+                        <div className="diary-stats">
+                            <Metric label="Attività totali" value={stats.total} />
+                            <Metric label="Serie più lunga" value={stats.streak} unit={stats.streak === 1 ? 'giorno' : 'giorni'} />
+                            <Metric label="Partner" value={stats.bodyCount} onClick={() => setIsBodyCountModalOpen(true)} />
                         </div>
-                        
-                        <div className="space-y-4 text-left">
-                            <div className="bg-black/20 p-5 rounded-2xl border border-white/5">
-                                <div className="flex items-center justify-between"><p className="text-xs text-textMuted uppercase font-bold tracking-wider">Totale Attività</p><span className="text-xl">❤️</span></div>
-                                <p className="text-4xl font-bold text-white mt-2">{stats.total}</p>
-                            </div>
-                            <div className="bg-black/20 p-5 rounded-2xl border border-white/5">
-                                <div className="flex items-center justify-between"><p className="text-xs text-textMuted uppercase font-bold tracking-wider">Streak Record</p><span className="text-xl">⚡</span></div>
-                                <div className="flex items-end gap-2 mt-2"><p className="text-3xl font-bold text-yellow-500">{stats.streak}</p><p className="text-[10px] text-textMuted mb-1 uppercase font-bold">Giorni</p></div>
-                            </div>
-                            <div 
-                                onClick={() => setIsBodyCountModalOpen(true)}
-                                className="bg-black/20 p-5 rounded-2xl border border-white/5 cursor-pointer hover:border-accent/40 hover:bg-white/5 transition-all"
-                            >
-                                <div className="flex items-center justify-between"><p className="text-xs text-textMuted uppercase font-bold tracking-wider">Body Count Totale</p><span className="text-xl">👥</span></div>
-                                <div className="flex items-end gap-2 mt-2"><p className="text-3xl font-bold text-blue-400">{stats.bodyCount}</p><p className="text-[10px] text-textMuted mb-1 uppercase font-bold">Partner ➔</p></div>
-                            </div>
-                        </div>
-                    </div>
+                    </section>
                 </div>
 
-
-
-                {/* Calendar */}
-                <div className="bento-card col-span-1 md:col-span-2 p-8 relative flex flex-col">
-                    <div className="flex justify-between items-center mb-8">
-                        <button onClick={() => changeMonth(-1)} className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-white/5 text-textMuted hover:text-white transition-colors">←</button>
-                        <h2 className="text-xl font-bold capitalize tracking-tight">{monthNames[currentDate.getMonth()]} {currentDate.getFullYear()}</h2>
-                        <button onClick={() => changeMonth(1)} className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-white/5 text-textMuted hover:text-white transition-colors">→</button>
+                <div className="bento-card diary-calendar">
+                    <div className="widget-row">
+                        <Heading icon="calendar">{monthNames[currentDate.getMonth()]} {currentDate.getFullYear()}</Heading>
+                        <div className="widget-actions">
+                            <button onClick={() => changeMonth(-1)} aria-label="Mese precedente"><Icon name="back" /></button>
+                            <button onClick={() => changeMonth(1)} aria-label="Mese successivo"><Icon name="arrow" /></button>
+                        </div>
                     </div>
                     <div className="grid grid-cols-7 gap-3 text-center text-[10px] font-bold text-textMuted mb-4 uppercase tracking-widest">
                         <div>Dom</div><div>Lun</div><div>Mar</div><div>Mer</div><div>Gio</div><div>Ven</div><div>Sab</div>
@@ -362,23 +308,8 @@ export default function LoveTracker({ user }) {
                             onClick={() => openModal('senza_data')}
                             className="btn-secondary py-2.5 px-4 text-xs font-semibold rounded-xl bg-white/5 border border-white/10 text-textMuted hover:text-white flex items-center gap-2 transition-all w-full justify-center"
                         >
-                            ❓ Esperienze Senza Data {(dataStore['senza_data'] || []).length > 0 && `(${(dataStore['senza_data'] || []).length})`} ➔
+                            Attività senza data ({dataStore.senza_data?.length ?? 0})
                         </button>
-                    </div>
-                </div>
-
-
-
-                {/* BACKUP SECTION - AT THE BOTTOM */}
-                <div className="col-span-1 md:col-span-3 mt-8 mb-8 flex justify-center w-full">
-                    <div className="bento-card p-6 w-full max-w-md bg-cardDark border border-white/5 rounded-[24px] text-center">
-                        <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-4">Gestione Dati Locali</h3>
-                        <p className="text-xs text-textMuted mb-6">Esporta un backup dei tuoi dati o importane uno esistente. Attenzione: l'importazione sovrascriverà i dati correnti sul cloud.</p>
-                        <div className="grid grid-cols-2 gap-3">
-                            <button onClick={exportData} className="btn-secondary py-3 text-xs flex items-center justify-center gap-2">📤 Esporta JSON</button>
-                            <button onClick={() => fileInputRef.current.click()} className="btn-secondary py-3 text-xs flex items-center justify-center gap-2">📥 Importa JSON</button>
-                            <input type="file" ref={fileInputRef} accept=".json" className="hidden" onChange={importData} />
-                        </div>
                     </div>
                 </div>
 
