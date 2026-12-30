@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "node --test tests/privacy.test.js",
+    "test:rules": "node --test tests/firestore.test.js",
     "lint": "eslint .",
     "preview": "vite preview"
   },

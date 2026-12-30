@@ -1,0 +1,85 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function self(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function admin() {
+      // This project has a single administrator. Keep aligned with VITE_ADMIN_UID.
+      return self('vdeS2SIosTWqeauP0PaZIllEG1f2');
+    }
+    function enabled(uid, app) {
+      let apps = get(/databases/$(database)/documents/users/$(uid)).data.allowedApps;
+      return apps is list && app in apps;
+    }
+    function permitted(uid, app) {
+      return self(uid) && enabled(uid, app);
+    }
+    function validToken(token) {
+      return token.matches('^[a-f0-9]{32}$');
+    }
+    function activeShare(uid, token) {
+      return enabled(uid, 'university')
+        && get(/databases/$(database)/documents/users/$(uid)/university/main).data.shareToken == token;
+    }
+
+    match /users/{uid} {
+      allow get: if self(uid) || admin();
+      allow list: if admin();
+      allow create, update: if admin()
+        && request.resource.data.allowedApps is list
+        && request.resource.data.allowedApps.hasOnly(['profile', 'lovetracker', 'university']);
+      allow delete: if admin() && !self(uid);
+
+      match /profile/main {
+        allow get: if permitted(uid, 'profile');
+        allow create, update: if permitted(uid, 'profile')
+          && request.resource.data.keys().hasOnly(['name', 'dateOfBirth'])
+          && request.resource.data.name is string && request.resource.data.name.size() <= 150
+          && request.resource.data.dateOfBirth is string && request.resource.data.dateOfBirth.size() <= 10;
+      }
+      match /loveTracker/main {
+        allow get: if permitted(uid, 'lovetracker');
+        allow create, update: if permitted(uid, 'lovetracker')
+          && request.resource.data.data is map && request.resource.data.revision is int;
+      }
+      match /university/main {
+        allow get: if permitted(uid, 'university');
+        allow create, update: if permitted(uid, 'university')
+          && request.resource.data.uniData is map && request.resource.data.revision is int
+          && request.resource.data.isUniPublic == false
+          && (request.resource.data.shareToken == '' || validToken(request.resource.data.shareToken));
+      }
+    }
+
+    // Only the rules resolve tokens to owners. Clients cannot read this index.
+    match /careerOwners/{token} {
+      allow create: if validToken(token) && request.auth != null
+        && request.resource.data.keys().hasOnly(['uid'])
+        && permitted(request.resource.data.uid, 'university')
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/university/main).data.shareToken == token;
+      allow delete: if self(resource.data.uid);
+    }
+
+    match /publicCareers/{token} {
+      allow get: if validToken(token)
+        && activeShare(get(/databases/$(database)/documents/careerOwners/$(token)).data.uid, token);
+      allow create, update: if request.auth != null && validToken(token)
+        && permitted(request.auth.uid, 'university')
+        && getAfter(/databases/$(database)/documents/careerOwners/$(token)).data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/university/main).data.shareToken == token
+        && request.resource.data.keys().hasOnly(['exams']) && request.resource.data.exams is list;
+      allow delete: if self(get(/databases/$(database)/documents/careerOwners/$(token)).data.uid);
+    }
+
+    match /registration_requests/{id} {
+      allow read, delete: if admin();
+      allow create: if request.auth == null
+        && request.resource.data.keys().hasOnly(['email', 'reason', 'timestamp', 'status'])
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 500
+        && request.resource.data.timestamp == request.time && request.resource.data.status == 'pending';
+    }
+  }
+}

@@ -1,26 +1,26 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { signOut } from 'firebase/auth';
-import { doc, setDoc, onSnapshot, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { useAuthGuard } from '../hooks/useAuthGuard';
+import { saveCareer } from '../saveCareer';
 import './University.css';
 
-export default function University() {
-    const [searchParams] = useSearchParams();
-    const sharedUid = searchParams.get('shared');
-    const isGuest = !!sharedUid;
+import { validateCareer } from '../backups';
+import { getStats } from '../career';
 
-    const { user, loading } = useAuthGuard({ requireAuth: !isGuest });
-    const [dataLoading, setDataLoading] = useState(true);
+function nextId() {
+    return crypto.getRandomValues(new Uint32Array(1))[0];
+}
+
+export default function University({ user }) {
     const navigate = useNavigate();
-
-    // Data State
     const [uniData, setUniData] = useState({ exams: [], deadlines: [], schedule: [], subjects: [] });
-    const [isPublic, setIsPublic] = useState(false);
-    const [isGuestView, setIsGuestView] = useState(false);
-    const [guestData, setGuestData] = useState(null);
-    const [sharedUserName, setSharedUserName] = useState('');
+    const [token, setToken] = useState('');
+    const [revision, setRevision] = useState(null);
+    const [failed, setFailed] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const isPublic = Boolean(token);
 
     // Modal States
     const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
@@ -65,89 +65,49 @@ export default function University() {
     }, [activeMenuId]);
 
     useEffect(() => {
-        const sharedUid = searchParams.get('shared');
-        if (sharedUid) {
-            setIsGuestView(true);
-            loadSharedCareer(sharedUid);
-            return;
-        }
-        if (!user) return;
-        const docRef = doc(db, "users", user.uid, "university", "main");
-        const sub = onSnapshot(docRef, (docSnap) => {
-            if (docSnap.exists()) {
-                const d = docSnap.data();
-                setIsPublic(d.isUniPublic || false);
-                setUniData(d.uniData || { exams: [], deadlines: [], schedule: [], subjects: [] });
-            } else {
-                setUniData({ exams: [], deadlines: [], schedule: [], subjects: [] });
-            }
-            setDataLoading(false);
-        }, (error) => {
-            console.error("University Load Error:", error);
-            setDataLoading(false);
-        });
-        return () => sub();
-    }, [navigate, searchParams, user]);
+        const ref = doc(db, 'users', user.uid, 'university', 'main');
+        return onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+            if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+            const data = snap.data();
+            setUniData(data?.uniData ?? { exams: [], deadlines: [], schedule: [], subjects: [] });
+            setToken(data?.shareToken ?? '');
+            setRevision(data?.revision ?? 0);
+        }, () => setFailed(true));
+    }, [user.uid]);
 
-    const loadSharedCareer = async (uid) => {
+    const saveToCloud = async (newData, nextToken = token) => {
+        if (saving || revision === null) return false;
+        setSaving(true);
         try {
-            const docRef = doc(db, "users", uid, "university", "main");
-            const docSnap = await getDoc(docRef);
-            if (docSnap.exists()) {
-                const data = docSnap.data();
-                if (data.isUniPublic) {
-                    setGuestData(data.uniData || { exams: [], subjects: [] });
-                    setSharedUserName(data.userName || 'un Utente Sconosciuto');
-                } else {
-                    alert("Questa carriera è privata.");
-                    navigate('/');
-                }
-            } else {
-                alert("Utente non trovato.");
-                navigate('/');
-            }
-            setDataLoading(false);
-        } catch (e) {
-            console.error(e);
-            alert("Errore caricamento.");
-            navigate('/');
+            await saveCareer(db, user.uid, newData, revision, nextToken);
+            return true;
+        } catch {
+            alert('Modifica non salvata. Controlla la connessione e ricarica i dati prima di riprovare.');
+            return false;
+        } finally {
+            setSaving(false);
         }
     };
 
-    const saveToCloud = async (newData, publicStatus = isPublic) => {
-        if (!user || isGuestView) return;
+    const copyShareLink = async (id = token) => {
+        const link = window.location.origin + '/university#share=' + id;
         try {
-            await setDoc(doc(db, "users", user.uid, "university", "main"), { uniData: newData, isUniPublic: publicStatus }, { merge: true });
-        } catch (e) { console.error("Err save:", e); }
+            await navigator.clipboard.writeText(link);
+            alert('Link copiato.');
+        } catch {
+            prompt('Copia il link di condivisione', link);
+        }
     };
 
-    // --- LOGIC ---
     const toggleShare = async () => {
-        if (!user) return;
-        const msg = isPublic
-            ? "Vuoi rendere la tua carriera PRIVATA? Il link smetterà di funzionare."
-            : "Vuoi rendere PUBBLICA la tua carriera (CFU e Voti)?\nChiunque abbia il link potrà vederla (in sola lettura).";
-
-        if (confirm(msg)) {
-            const newStatus = !isPublic;
-            setIsPublic(newStatus);
-            await saveToCloud(uniData, newStatus);
-            if (newStatus) {
-                const link = `${window.location.origin}/university?shared=${user.uid}`;
-                navigator.clipboard.writeText(link).then(() => alert("Link copiato! 🔗"));
-            } else {
-                alert("Carriera resa privata 🔒");
-            }
-        }
-    };
-
-    const copyShareLink = () => {
-        const link = `${window.location.origin}/university?shared=${user.uid}`;
-        navigator.clipboard.writeText(link).then(() => alert("Link copiato! 🔗"));
+        if (!confirm(isPublic ? 'Revocare il link attuale?' :
+            'Chiunque abbia il link vedr\u00e0 materie degli esami, date, CFU, voti e medie, anche dopo aggiornamenti. Continuare?')) return;
+        const nextToken = isPublic ? '' : crypto.randomUUID().replaceAll('-', '');
+        if (await saveToCloud(uniData, nextToken) && nextToken) await copyShareLink(nextToken);
     };
 
     // Subjects
-    const handleSubjectSubmit = (e) => {
+    const handleSubjectSubmit = async (e) => {
         e.preventDefault();
         const cfuVal = parseInt(newSubCfu, 10);
         if (editingSubject) {
@@ -158,15 +118,13 @@ export default function University() {
                     : s
             );
             const newData = { ...uniData, subjects: updatedSubjects };
-            setUniData(newData);
-            saveToCloud(newData);
+            if (!await saveToCloud(newData)) return;
             cancelSubjectEdit();
         } else {
             // Add new subject
-            const newSub = { id: Date.now(), name: newSubName.trim(), cfu: cfuVal, prof: newSubProf.trim() };
+            const newSub = { id: nextId(), name: newSubName.trim(), cfu: cfuVal, prof: newSubProf.trim() };
             const newData = { ...uniData, subjects: [...(uniData.subjects || []), newSub] };
-            setUniData(newData);
-            saveToCloud(newData);
+            if (!await saveToCloud(newData)) return;
             setNewSubName(''); setNewSubCfu(''); setNewSubProf('');
         }
     };
@@ -185,22 +143,21 @@ export default function University() {
         setNewSubProf('');
     };
 
-    const deleteSubject = (id) => {
+    const deleteSubject = async (id) => {
         if (confirm("Eliminare questa materia?")) {
             if (editingSubject?.id === id) {
                 cancelSubjectEdit();
             }
             const newData = { ...uniData, subjects: uniData.subjects.filter(s => s.id !== id) };
-            setUniData(newData);
-            saveToCloud(newData);
+            if (!await saveToCloud(newData)) return;
         }
     };
 
     // Schedule
-    const addClass = (e) => {
+    const addClass = async (e) => {
         e.preventDefault();
         const newClass = {
-            id: Date.now(),
+            id: nextId(),
             subjectId: parseInt(classSubjectId),
             day: parseInt(classDay),
             time: classTime,
@@ -210,34 +167,31 @@ export default function University() {
         schedule.sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
 
         const newData = { ...uniData, schedule };
-        setUniData(newData);
-        saveToCloud(newData);
+        if (!await saveToCloud(newData)) return;
         setIsClassModalOpen(false);
         setClassSubjectId(''); setClassTime(''); setClassRoom('');
     };
 
-    const deleteClass = (id) => {
+    const deleteClass = async (id) => {
         if (confirm("Rimuovere?")) {
             const newData = { ...uniData, schedule: uniData.schedule.filter(s => s.id !== id) };
-            setUniData(newData);
-            saveToCloud(newData);
+            if (!await saveToCloud(newData)) return;
         }
     };
 
-    const clearSchedule = () => {
+    const clearSchedule = async () => {
         if (confirm("Pulire orario?")) {
             const newData = { ...uniData, schedule: [] };
-            setUniData(newData);
-            saveToCloud(newData);
+            if (!await saveToCloud(newData)) return;
         }
     };
 
     // Exams
-    const addExam = (e) => {
+    const addExam = async (e) => {
         e.preventDefault();
         const g = parseInt(examGrade);
         const newExam = {
-            id: Date.now(),
+            id: nextId(),
             subjectId: parseInt(examSubjectId),
             date: examDate,
             cfu: parseInt(examCfu),
@@ -245,16 +199,14 @@ export default function University() {
             laude: g === 31
         };
         const newData = { ...uniData, exams: [...(uniData.exams || []), newExam] };
-        setUniData(newData);
-        saveToCloud(newData);
+        if (!await saveToCloud(newData)) return;
         setExamSubjectId(''); setExamDate(''); setExamCfu(''); setExamGrade(''); setShowExamForm(false);
     };
 
-    const deleteExam = (id) => {
+    const deleteExam = async (id) => {
         if (confirm("Eliminare?")) {
             const newData = { ...uniData, exams: uniData.exams.filter(e => e.id !== id) };
-            setUniData(newData);
-            saveToCloud(newData);
+            if (!await saveToCloud(newData)) return;
         }
     };
 
@@ -265,7 +217,7 @@ export default function University() {
     };
 
     // Deadlines
-    const addDeadline = (e) => {
+    const addDeadline = async (e) => {
         e.preventDefault();
         let title = deadTitleCustom;
         if (deadSubjectSelect !== 'custom') {
@@ -275,28 +227,28 @@ export default function University() {
 
         if (!title) return;
 
-        const newDead = { id: Date.now(), title, date: deadDate };
+        const newDead = { id: nextId(), title, date: deadDate };
         let deadlines = [...(uniData.deadlines || []), newDead];
         deadlines.sort((a, b) => new Date(a.date) - new Date(b.date));
 
         const newData = { ...uniData, deadlines };
-        setUniData(newData);
-        saveToCloud(newData);
+        if (!await saveToCloud(newData)) return;
         setDeadTitleCustom(''); setDeadDate(''); setDeadSubjectSelect('custom');
     };
 
-    const deleteDeadline = (id) => {
+    const deleteDeadline = async (id) => {
         const newData = { ...uniData, deadlines: uniData.deadlines.filter(d => d.id !== id) };
-        setUniData(newData);
-        saveToCloud(newData);
+        if (!await saveToCloud(newData)) return;
     };
 
     // Import/Export
     const exportData = () => {
+        if (!confirm('Il backup contiene dati personali in chiaro. Salvarlo su questo dispositivo?')) return;
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(uniData)], { type: "application/json" }));
         a.download = "university_backup.json";
         a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
 
     const importData = (e) => {
@@ -305,10 +257,9 @@ export default function University() {
         const r = new FileReader();
         r.onload = async (ev) => {
             try {
-                const imported = JSON.parse(ev.target.result);
-                if (confirm("Sovrascrivere i dati correnti?")) {
-                    setUniData(imported);
-                    await saveToCloud(imported);
+                const imported = validateCareer(JSON.parse(ev.target.result));
+                if (confirm(isPublic ? 'Sostituire i dati e aggiornare anche gli esami condivisi?' : 'Sovrascrivere i dati correnti?')) {
+                    if (!await saveToCloud(imported)) return;
                     alert("Importato!");
                 }
             } catch { alert("Errore file."); }
@@ -317,34 +268,6 @@ export default function University() {
     };
 
     // Stats
-    const getStats = (data = uniData) => {
-        const exams = data?.exams || [];
-        const totalCfu = exams.reduce((a, b) => a + b.cfu, 0);
-
-        // Filter out "Inglese" exams for averages
-        const statsExams = exams.filter(e => {
-            const s = data.subjects?.find(sub => sub.id === e.subjectId);
-            return !s?.name?.toLowerCase().includes('inglese');
-        });
-
-        let w = 0, a = 0;
-        const statsCfu = statsExams.reduce((acc, curr) => acc + curr.cfu, 0);
-
-        if (statsCfu > 0 && statsExams.length > 0) {
-            statsExams.forEach(e => {
-                w += e.grade * e.cfu;
-                a += e.grade;
-            });
-            w = (w / statsCfu).toFixed(2);
-            a = (a / statsExams.length).toFixed(2);
-        } else {
-            w = "0.00"; a = "0.00";
-        }
-        const percent = Math.min((totalCfu / 180) * 100, 100);
-        return { totalCfu, weightedAvg: w, arithmeticAvg: a, percent };
-    };
-
-
     // Calculate sorted unique times for the grid view
     const sortedTimes = [...new Set(uniData.schedule?.map(s => s.time) || [])].sort((a, b) => {
         const getStart = (t) => {
@@ -357,7 +280,7 @@ export default function University() {
         return a.localeCompare(b);
     });
 
-    const stats = useMemo(() => getStats(isGuestView ? guestData : uniData), [uniData, guestData, isGuestView]);
+    const stats = getStats(uniData);
 
     // Filtered subjects for search in Catalog
     const filteredSubjects = useMemo(() => {
@@ -370,95 +293,12 @@ export default function University() {
         );
     }, [uniData.subjects, subjectSearch]);
 
-    // Sorted exams: newest first
-    const sortedGuestExams = useMemo(() => {
-        return [...(guestData?.exams || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
-    }, [guestData?.exams]);
-
     const sortedUserExams = useMemo(() => {
         return [...(uniData?.exams || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
     }, [uniData?.exams]);
 
-    if (loading || (dataLoading && !isGuestView)) return null;
-
-    if (isGuestView) {
-        // Style override for University - Indigo
-        const pageStyle = {
-            '--color-accent': '#6366f1', // Indigo-500
-            '--color-accent-hover': '#4f46e5', // Indigo-600
-        };
-
-        return (
-            <div className="min-h-screen p-4 md:p-8 flex flex-col items-center justify-start md:justify-center overflow-y-auto" style={pageStyle}>
-                <div className="w-full max-w-5xl flex flex-col items-center pt-8 p-4">
-                    <div className="text-center mb-8">
-                        <h1 className="text-3xl font-bold text-white mb-2">Carriera Universitaria</h1>
-                        <p className="text-textMuted">Condivisa da <span className="text-white font-bold">{sharedUserName}</span></p>
-                    </div>
-
-                    <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-6">
-                        <div className="col-span-1 bento-card p-6 h-fit bg-cardDark border border-white/10 rounded-[24px]">
-                            <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-4">Riepilogo</h3>
-                            <div className="space-y-4">
-                                <div>
-                                    <div className="flex justify-between items-end mb-2">
-                                        <span className="text-xs font-bold text-textMuted">Progresso</span>
-                                        <span className="text-accent font-bold">{Math.round(stats.percent)}%</span>
-                                    </div>
-                                    <div className="w-full bg-white/5 rounded-full h-2 overflow-hidden">
-                                        <div className="bg-accent h-full rounded-full" style={{ width: `${stats.percent}%` }}></div>
-                                    </div>
-                                </div>
-                                <div className="bg-black/20 p-4 rounded-xl border border-white/5 flex justify-between items-center">
-                                    <div><p className="text-[10px] text-textMuted uppercase font-bold">CFU Acquisiti</p><p className="text-2xl font-bold text-white">{stats.totalCfu}</p></div>
-                                    <div className="text-right"><p className="text-[10px] text-textMuted uppercase font-bold">Obiettivo</p><p className="text-sm font-bold text-textMuted">/ 180</p></div>
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <div className="bg-black/20 p-3 rounded-xl border border-white/5">
-                                        <p className="text-[10px] text-textMuted uppercase font-bold">Media Pond.</p>
-                                        <p className="text-lg font-bold text-accent">{stats.weightedAvg}</p>
-                                    </div>
-                                    <div className="bg-black/20 p-3 rounded-xl border border-white/5">
-                                        <p className="text-[10px] text-textMuted uppercase font-bold">Media Aritm.</p>
-                                        <p className="text-lg font-bold text-white">{stats.arithmeticAvg}</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="col-span-1 md:col-span-2 bento-card p-6 bg-cardDark border border-white/10 rounded-[24px]">
-                            <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-4">Esami Superati</h3>
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-sm text-textMuted">
-                                    <thead className="text-xs uppercase bg-white/5 text-white">
-                                        <tr>
-                                            <th className="px-4 py-3 rounded-l-lg">Data</th>
-                                            <th className="px-4 py-3">Materia</th>
-                                            <th className="px-4 py-3">CFU</th>
-                                            <th className="px-4 py-3 rounded-r-lg">Voto</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-white/5">
-                                        {sortedGuestExams.map(e => {
-                                            const s = guestData.subjects?.find(sub => sub.id === e.subjectId);
-                                            return (
-                                                <tr key={e.id} className="hover:bg-white/5">
-                                                    <td className="px-4 py-3 font-mono">{new Date(e.date).toLocaleDateString()}</td>
-                                                    <td className="px-4 py-3 font-medium text-white">{s ? s.name : '-'}</td>
-                                                    <td className="px-4 py-3">{e.cfu}</td>
-                                                    <td className="px-4 py-3 text-accent font-bold">{e.grade}{e.laude ? 'L' : ''}</td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        );
-    }
+    if (failed) return <p role="alert">Caricamento non riuscito. <Link to="/app">Torna alla home</Link></p>;
+    if (revision === null) return <p role="status">Caricamento...</p>;
 
     // Style override for University - Indigo
     const pageStyle = {
@@ -467,7 +307,7 @@ export default function University() {
     };
 
     return (
-        <div className="min-h-screen p-4 md:p-8 flex flex-col items-center" style={pageStyle}>
+        <div inert={saving} aria-busy={saving} className="min-h-screen p-4 md:p-8 flex flex-col items-center" style={pageStyle}>
             <div className="fixed top-6 right-6 z-50 flex gap-2">
                 <Link to="/app" className="btn-secondary rounded-full px-4 py-2 text-xs font-semibold no-underline shadow-lg bg-cardDark hover:bg-white/10">
                     🏠 Home
@@ -505,7 +345,7 @@ export default function University() {
                                         <span className="text-xs font-bold text-white">Carriera Pubblica</span>
                                     </div>
                                     <div className="grid grid-cols-2 gap-2">
-                                        <button onClick={copyShareLink} className="w-full btn-secondary text-xs">🔗 Copia Link</button>
+                                        <button onClick={() => copyShareLink()} className="w-full btn-secondary text-xs">🔗 Copia Link</button>
                                         <button onClick={toggleShare} className="w-full btn-secondary text-yellow-400 hover:text-yellow-300 border-yellow-500/20 hover:bg-yellow-500/10 text-xs">🔒 Rendi Privato</button>
                                     </div>
                                 </div>

@@ -1,64 +1,27 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import { AVAILABLE_APPS } from '../constants';
 
-/**
- * Subscribes to Firestore user profile document in real-time.
- * Falls back to all apps on timeout or error to ensure the app grid
- * is never empty for the admin user.
- */
-export function useUserData(user) {
-    const [userData, setUserData] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const fallbackTimer = useRef(null);
-
+// The parent is keyed by UID. Never authorize from a cached or pending write.
+export function useUserData(uid, profile = false) {
+    const [state, setState] = useState({ loading: true });
     useEffect(() => {
-        if (!user) {
-            setLoading(false);
-            setUserData(null);
-            return;
-        }
-
-        setLoading(true);
-
-        // Safety timeout: if onSnapshot doesn't fire within 8s,
-        // fall back to all apps so the page isn't stuck on mobile.
-        fallbackTimer.current = setTimeout(() => {
-            setUserData({ allowedApps: AVAILABLE_APPS.map(a => a.id) });
-            setLoading(false);
-        }, 8000);
-
-        const docRef = doc(db, "users", user.uid);
-        const unsub = onSnapshot(docRef,
-            (docSnap) => {
-                clearTimeout(fallbackTimer.current);
-                if (docSnap.exists()) {
-                    const data = docSnap.data();
-                    setUserData({
-                        ...data,
-                        allowedApps: (data.allowedApps && data.allowedApps.length > 0)
-                            ? data.allowedApps
-                            : AVAILABLE_APPS.map(a => a.id),
-                    });
-                } else {
-                    setUserData({ allowedApps: AVAILABLE_APPS.map(a => a.id) });
-                }
-                setLoading(false);
-            },
-            (error) => {
-                clearTimeout(fallbackTimer.current);
-                console.error("useUserData onSnapshot error:", error);
-                setUserData({ allowedApps: AVAILABLE_APPS.map(a => a.id) });
-                setLoading(false);
+        const ref = profile ? doc(db, 'users', uid, 'profile', 'main') : doc(db, 'users', uid);
+        const fail = () => setState({ error: true });
+        const timer = setTimeout(fail, 10000);
+        const stop = onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+            if (snap.metadata.hasPendingWrites) return;
+            if (snap.metadata.fromCache) {
+                setState(previous => previous.loading ? previous : { error: true });
+                return;
             }
-        );
-
+            clearTimeout(timer);
+            setState({ data: snap.data() });
+        }, fail);
         return () => {
-            clearTimeout(fallbackTimer.current);
-            unsub();
+            clearTimeout(timer);
+            stop();
         };
-    }, [user]);
-
-    return { userData, loading };
+    }, [uid, profile]);
+    return state;
 }

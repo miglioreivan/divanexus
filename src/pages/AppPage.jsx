@@ -3,25 +3,16 @@ import { useNavigate, Link } from 'react-router-dom';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebase';
 import { AVAILABLE_APPS, ADMIN_UID } from '../constants';
-import { useAuthGuard } from '../hooks/useAuthGuard';
-import { useUserData } from '../hooks/useUserData';
 
-export default function AppPage() {
+export default function AppPage({ user, allowedApps, userData }) {
     const navigate = useNavigate();
-    const { user, loading } = useAuthGuard();
-    const { userData, loading: userDataLoading } = useUserData(user);
-
-    const allowedApps = userData?.allowedApps || (userDataLoading ? AVAILABLE_APPS.map(a => a.id) : []);
-    const userName = userData?.name || '';
     const userDob = userData?.dateOfBirth || '';
 
-    const isLoading = loading || (userDataLoading && !userData);
 
     const handleLogout = () => {
         signOut(auth).then(() => navigate('/'));
     };
 
-    if (isLoading) return null;
 
     return (
         <div className="min-h-screen p-4 md:p-8 flex flex-col items-center justify-start md:justify-center overflow-y-auto transition-opacity duration-300 opacity-100">

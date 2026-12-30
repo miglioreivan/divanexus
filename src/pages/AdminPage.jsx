@@ -1,16 +1,15 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { createUserWithEmailAndPassword, sendPasswordResetEmail, getAuth } from 'firebase/auth';
-import { collection, getDocs, doc, setDoc, deleteDoc, updateDoc, onSnapshot } from 'firebase/firestore';
-import { initializeApp } from 'firebase/app';
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { createUserWithEmailAndPassword, sendPasswordResetEmail, initializeAuth, inMemoryPersistence } from 'firebase/auth';
+import { collection, doc, setDoc, deleteDoc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { initializeApp, deleteApp } from 'firebase/app';
 import { auth, db, app as firebaseApp } from '../firebase';
 import { AVAILABLE_APPS, ADMIN_UID } from '../constants';
-import { useAuthGuard } from '../hooks/useAuthGuard';
 
 export default function AdminPage() {
     const [users, setUsers] = useState([]);
     const [requests, setRequests] = useState([]);
-    const [pendingCount, setPendingCount] = useState(0);
+    const pendingCount = requests.length;
 
     // Form States
     const [newEmail, setNewEmail] = useState('');
@@ -24,45 +23,27 @@ export default function AdminPage() {
     const [editEmail, setEditEmail] = useState('');
     const [editAllowedApps, setEditAllowedApps] = useState([]);
 
-    const navigate = useNavigate();
-    const secondaryAppRef = useRef(null);
-
-    const { user, loading } = useAuthGuard({ redirectTo: '/app' });
-
     useEffect(() => {
-        if (!loading && user?.uid !== ADMIN_UID) {
-            alert("⛔ Accesso Negato.");
-            navigate('/app');
-        }
-        if (!loading && user?.uid === ADMIN_UID) {
-            loadData();
-        }
-    }, [loading, user, navigate]);
+        const stopUsers = onSnapshot(collection(db, 'users'), snap => {
+            setUsers(snap.docs.map(d => ({ ...d.data(), uid: d.id })));
+        }, () => setStatusMsg({ text: 'Lista utenti non disponibile.', type: 'text-red-500' }));
+        const stopRequests = onSnapshot(collection(db, 'registration_requests'), snap => {
+            setRequests(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+        }, () => setStatusMsg({ text: 'Richieste non disponibili.', type: 'text-red-500' }));
+        return () => { stopUsers(); stopRequests(); };
+    }, []);
 
-    const getSecondaryAuth = () => {
-        if (!secondaryAppRef.current) {
-            secondaryAppRef.current = initializeApp(firebaseApp.options, "AdminSecondary");
-        }
-        return getAuth(secondaryAppRef.current);
-    };
-
-    const loadData = () => {
-        loadUsers();
-        const unsubRequests = onSnapshot(collection(db, "registration_requests"), (snap) => {
-            const reqs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-            setRequests(reqs);
-            setPendingCount(reqs.length);
-        }, (error) => {
-            console.error("Requests Load Error:", error);
-        });
-        return unsubRequests;
-    };
-
-    const loadUsers = async () => {
+    const createAccount = async (email, password) => {
+        const secondary = initializeApp(firebaseApp.options, crypto.randomUUID());
         try {
-            const snap = await getDocs(collection(db, "users"));
-            setUsers(snap.docs.map(d => ({ uid: d.id, ...d.data() })));
-        } catch (e) { console.error(e); }
+            const secondaryAuth = initializeAuth(secondary, { persistence: inMemoryPersistence });
+            const { user } = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+            await setDoc(doc(db, 'users', user.uid), {
+                email, role: 'user', allowedApps: ['profile'], createdAt: new Date()
+            });
+        } finally {
+            await deleteApp(secondary);
+        }
     };
 
     // --- ACTIONS ---
@@ -73,15 +54,10 @@ export default function AdminPage() {
         setStatusMsg({ text: 'Creazione...', type: 'text-textMuted' });
 
         try {
-            const secondaryAuth = getSecondaryAuth();
-            const userCred = await createUserWithEmailAndPassword(secondaryAuth, newEmail, newPassword);
-            const newUser = userCred.user;
-
-            await setDoc(doc(db, "users", newUser.uid), { email: newEmail, role: 'user', createdAt: new Date() });
+            await createAccount(newEmail, newPassword);
 
             setStatusMsg({ text: '✅ Utente creato!', type: 'text-green-500' });
             setNewEmail(''); setNewPassword('');
-            loadUsers();
         } catch (error) {
             setStatusMsg({ text: '❌ Errore: ' + error.code, type: 'text-red-500' });
         } finally {
@@ -90,21 +66,14 @@ export default function AdminPage() {
     };
 
     const approveRequest = async (req) => {
-        const password = prompt(`Inserisci una password provvisoria per ${req.email}:`, "Nexus2025");
-        if (!password) return;
-
+        if (!confirm('Creare il profilo e inviare il link per impostare la password?')) return;
         try {
-            const secondaryAuth = getSecondaryAuth();
-            const userCred = await createUserWithEmailAndPassword(secondaryAuth, req.email, password);
-            const newUser = userCred.user;
-
-            await setDoc(doc(db, "users", newUser.uid), { email: req.email, role: 'user', createdAt: new Date() });
-            await deleteDoc(doc(db, "registration_requests", req.id));
-
-            alert(`✅ Utente creato!\\n\\nEmail: ${req.email}\\nPassword: ${password}\\nUID: ${newUser.uid}`);
-            loadUsers();
-        } catch (e) {
-            alert("Errore: " + e.message);
+            await createAccount(req.email, crypto.randomUUID());
+            await deleteDoc(doc(db, 'registration_requests', req.id));
+            await sendPasswordResetEmail(auth, req.email);
+            alert('Account creato. Email inviata.');
+        } catch {
+            alert('Operazione incompleta. Verifica la lista utenti prima di riprovare o reinvia il reset.');
         }
     };
 
@@ -116,11 +85,10 @@ export default function AdminPage() {
     };
 
     const deleteUser = async (uid) => {
-        if (confirm("Eliminare i dati di questo utente? (Attenzione: l'account Auth rimarrà attivo, solo i dati DB saranno cancellati)")) {
+        if (confirm("Revocare l'accesso? Account Auth e sottocollezioni private resteranno archiviati.")) {
             try {
                 await deleteDoc(doc(db, "users", uid));
-                alert("Dati eliminati.");
-                loadUsers();
+                alert("Accesso revocato.");
             } catch (e) { alert("Errore: " + e.message); }
         }
     };
@@ -135,7 +103,7 @@ export default function AdminPage() {
     const openEditModal = (u) => {
         setEditUid(u.uid);
         setEditEmail(u.email);
-        setEditAllowedApps(u.allowedApps || AVAILABLE_APPS.map(a => a.id));
+        setEditAllowedApps(u.allowedApps ?? []);
         setIsEditModalOpen(true);
     };
 
@@ -146,11 +114,9 @@ export default function AdminPage() {
                 allowedApps: editAllowedApps
             });
             setIsEditModalOpen(false);
-            loadUsers();
         } catch (e) { alert("Errore: " + e.message); }
     };
 
-    if (loading) return null;
 
     return (
         <div className="min-h-screen p-8 flex flex-col items-center overflow-y-auto">
@@ -192,7 +158,7 @@ export default function AdminPage() {
                                 </div>
                                 <div className="space-y-1">
                                     <label className="input-label">Password</label>
-                                    <input type="text" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Minimo 6 caratteri" required className="input-field" />
+                                    <input type="password" autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Minimo 6 caratteri" required className="input-field" />
                                 </div>
                                 <div className={`text-xs text-center min-h-[20px] font-bold ${statusMsg.type}`}>{statusMsg.text}</div>
                                 <button type="submit" disabled={isSubmitting} className="w-full btn-primary text-black bg-white hover:bg-gray-200 mt-2 disabled:opacity-50">
@@ -240,7 +206,6 @@ export default function AdminPage() {
                         <div className="bento-card p-6 min-h-[400px] bg-cardDark">
                             <div className="flex justify-between items-center mb-4">
                                 <h2 className="text-lg font-bold text-white">Lista Utenti</h2>
-                                <button onClick={loadUsers} className="text-xs text-textMuted hover:text-white bg-white/5 px-3 py-1 rounded-lg">Aggiorna ↻</button>
                             </div>
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-sm text-textMuted">
@@ -252,7 +217,7 @@ export default function AdminPage() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-white/5">
-                                        {users.length === 0 ? <tr><td colspan="3" className="text-center py-4">Nessun utente.</td></tr> : users.map(u => {
+                                        {users.length === 0 ? <tr><td colSpan="3" className="text-center py-4">Nessun utente.</td></tr> : users.map(u => {
                                             const isMe = u.uid === ADMIN_UID;
                                             return (
                                                 <tr key={u.uid} className="hover:bg-white/5 transition-colors">
@@ -261,7 +226,7 @@ export default function AdminPage() {
                                                     <td className="px-4 py-3 text-right flex justify-end gap-2">
                                                         <button onClick={() => resetPwd(u.email)} className="p-1.5 rounded hover:bg-white/10 text-textMuted hover:text-white" title="Reset Password">🔑</button>
                                                         <button onClick={() => openEditModal(u)} className="p-1.5 rounded hover:bg-white/10 text-textMuted hover:text-white" title="Modifica">✏️</button>
-                                                        {!isMe && <button onClick={() => deleteUser(u.uid)} className="p-1.5 rounded hover:bg-red-500/20 text-red-500" title="Elimina">🗑️</button>}
+                                                        {!isMe && <button onClick={() => deleteUser(u.uid)} className="p-1.5 rounded hover:bg-red-500/20 text-red-500" title="Revoca accesso">🗑️</button>}
                                                     </td>
                                                 </tr>
                                             );

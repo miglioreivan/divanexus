@@ -1,37 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { signOut, updateEmail, updatePassword } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { useAuthGuard } from '../hooks/useAuthGuard';
-import { useUserData } from '../hooks/useUserData';
 
-export default function ProfilePage() {
+export default function ProfilePage({ user, userData }) {
     const navigate = useNavigate();
-    const { user, loading } = useAuthGuard();
-    const { userData, loading: userDataLoading } = useUserData(user);
-
-    const [name, setName] = useState('');
-    const [dob, setDob] = useState('');
-    const [email, setEmail] = useState('');
+    const [name, setName] = useState(userData.name ?? '');
+    const [dob, setDob] = useState(userData.dateOfBirth ?? '');
+    const [email, setEmail] = useState(user.email ?? '');
     const [password, setPassword] = useState('');
 
     const [isSaving, setIsSaving] = useState(false);
     const [statusMsg, setStatusMsg] = useState({ text: '', type: '' });
-
-    // Initialize local state from userData when it loads
-    useEffect(() => {
-        if (user) setEmail(user.email);
-    }, [user]);
-
-    useEffect(() => {
-        if (userData) {
-            if (userData.name) setName(userData.name);
-            if (userData.dateOfBirth) setDob(userData.dateOfBirth);
-        }
-    }, [userData]);
-
-    const isLoading = loading || userDataLoading;
 
     const handleSave = async (e) => {
         e.preventDefault();
@@ -55,15 +36,6 @@ export default function ProfilePage() {
                 dateOfBirth: dob
             }, { merge: true });
 
-            // Sincronizza il nome anche nel documento della carriera universitaria per la condivisione pubblica
-            try {
-                await setDoc(doc(db, "users", user.uid, "university", "main"), {
-                    userName: name
-                }, { merge: true });
-            } catch (e) {
-                console.error("Errore sincronizzazione nome carriera:", e);
-            }
-
             setStatusMsg({ text: '✅ Profilo aggiornato con successo!', type: 'text-green-400' });
             setPassword(''); // Clear password field after save
         } catch (error) {
@@ -78,7 +50,7 @@ export default function ProfilePage() {
         }
     };
 
-    if (isLoading) return null;
+
 
     // Style override for Profile - Teal
     const pageStyle = {
@@ -115,9 +87,9 @@ export default function ProfilePage() {
                     <form onSubmit={handleSave} className="space-y-4">
                         
                         <div className="space-y-1">
-                            <label className="input-label">Nome Completo</label>
+                            <label htmlFor="profile-text" className="input-label">Nome Completo</label>
                             <input
-                                type="text"
+                                id="profile-text" type="text" maxLength={150}
                                 placeholder="Mario Rossi"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
@@ -126,9 +98,9 @@ export default function ProfilePage() {
                         </div>
 
                         <div className="space-y-1 w-full max-w-full">
-                            <label className="input-label">Data di Nascita</label>
+                            <label htmlFor="profile-date" className="input-label">Data di Nascita</label>
                             <input
-                                type="date"
+                                id="profile-date" type="date"
                                 value={dob}
                                 onChange={(e) => setDob(e.target.value)}
                                 className="input-field appearance-none min-w-0 w-full"
@@ -138,9 +110,9 @@ export default function ProfilePage() {
                         <hr className="border-white/5 my-4" />
 
                         <div className="space-y-1">
-                            <label className="input-label">Email di Accesso</label>
+                            <label htmlFor="profile-email" className="input-label">Email di Accesso</label>
                             <input
-                                type="email"
+                                id="profile-email" type="email"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 required
@@ -149,9 +121,9 @@ export default function ProfilePage() {
                         </div>
 
                         <div className="space-y-1">
-                            <label className="input-label">Nuova Password</label>
+                            <label htmlFor="profile-password" className="input-label">Nuova Password</label>
                             <input
-                                type="password"
+                                id="profile-password" type="password"
                                 placeholder="Lascia vuoto per non modificare"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}

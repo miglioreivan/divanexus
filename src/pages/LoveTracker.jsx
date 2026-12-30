@@ -1,16 +1,17 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { normalizeAndMigrateData } from '../backups';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { signOut } from 'firebase/auth';
-import { doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { doc, runTransaction, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { useAuthGuard } from '../hooks/useAuthGuard';
 import './LoveTracker.css';
 
 const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
 
-export default function LoveTracker() {
-    const { user, loading: authLoading } = useAuthGuard();
-    const [dataLoading, setDataLoading] = useState(true);
+export default function LoveTracker({ user }) {
+    const [revision, setRevision] = useState(null);
+    const [failed, setFailed] = useState(false);
+    const [saving, setSaving] = useState(false);
     const [dataStore, setDataStore] = useState({});
     const [currentDate, setCurrentDate] = useState(new Date());
     const [selectedDateKey, setSelectedDateKey] = useState(null);
@@ -29,82 +30,43 @@ export default function LoveTracker() {
     const navigate = useNavigate();
     const fileInputRef = useRef(null);
 
-    // Migration and normalization
-    const normalizeAndMigrateData = (rawData) => {
-        let hasChanges = false;
-        const normalized = {};
-        Object.entries(rawData).forEach(([dateKey, entries]) => {
-            normalized[dateKey] = entries.map(e => {
-                // Se c'è type, rating o location, è il vecchio formato
-                if (e.type !== undefined || e.location !== undefined || e.rating !== undefined) {
-                    hasChanges = true;
-                    
-                    let newNotes = e.notes || '';
-                    if (e.location && e.location.trim() !== '') {
-                        newNotes = newNotes ? `${newNotes}\nLuogo: ${e.location}` : `Luogo: ${e.location}`;
-                    }
-
-                    let protectedVal = false;
-                    if (e.protection && e.protection !== 'Nessuna') {
-                        protectedVal = true;
-                    }
-                    if (e.isProtected !== undefined) {
-                        protectedVal = e.isProtected;
-                    }
-
-                    return {
-                        id: e.id || crypto.randomUUID(),
-                        partner: e.partner || '',
-                        isProtected: protectedVal,
-                        notes: newNotes
-                    };
-                }
-                
-                if (!e.id) {
-                    hasChanges = true; // Deve salvare il nuovo UUID su Firebase
-                }
-                return { ...e, id: e.id || crypto.randomUUID() };
-            });
-        });
-        return { normalized, hasChanges };
-    };
-
     const saveToCloud = async (newData) => {
-        if (!user) return;
+        if (saving || revision === null) return false;
+        setSaving(true);
+        const ref = doc(db, 'users', user.uid, 'loveTracker', 'main');
         try {
-            await setDoc(doc(db, "users", user.uid, "loveTracker", "main"), { data: newData, lastUpdate: new Date() });
-        } catch (e) {
-            console.error("Errore salvataggio (possibile AdBlocker):", e);
+            await runTransaction(db, async tx => {
+                const current = (await tx.get(ref)).data();
+                if ((current?.revision ?? 0) !== revision) throw new Error('Conflict');
+                tx.set(ref, { data: newData, revision: revision + 1, lastUpdate: serverTimestamp() });
+            });
+            return true;
+        } catch {
+            alert('Modifica non salvata. Verifica la connessione e ricarica prima di riprovare.');
+            return false;
+        } finally {
+            setSaving(false);
         }
     };
 
     useEffect(() => {
-        if (!user) return;
-        const docRef = doc(db, "users", user.uid, "loveTracker", "main");
-        const unsubscribe = onSnapshot(docRef, (docSnap) => {
-            if (docSnap.exists()) {
-                const { normalized, hasChanges } = normalizeAndMigrateData(docSnap.data().data || {});
-                setDataStore(normalized);
-                if (hasChanges) {
-                    saveToCloud(normalized);
-                }
-            } else {
-                setDataStore({});
+        const ref = doc(db, 'users', user.uid, 'loveTracker', 'main');
+        return onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+            if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+            try {
+                const data = snap.data();
+                setDataStore(normalizeAndMigrateData(data?.data ?? {}));
+                setRevision(data?.revision ?? 0);
+            } catch {
+                setFailed(true);
             }
-            setDataLoading(false);
-        }, (error) => {
-            console.error("LoveTracker Load Error:", error);
-            setDataLoading(false);
-        });
-        return () => unsubscribe();
-    }, [user]);
-
-    const loading = authLoading || dataLoading;
+        }, () => setFailed(true));
+    }, [user.uid]);
 
     const handleSaveEntry = async (e) => {
         e.preventDefault();
         const newData = { ...dataStore };
-        if (!newData[selectedDateKey]) newData[selectedDateKey] = [];
+        newData[selectedDateKey] = [...(dataStore[selectedDateKey] ?? [])];
 
         if (editingId !== null) {
             const entryIndex = newData[selectedDateKey].findIndex(e => e.id === editingId);
@@ -125,8 +87,7 @@ export default function LoveTracker() {
             });
         }
 
-        setDataStore(newData); // Optimistic update
-        await saveToCloud(newData);
+        if (!await saveToCloud(newData)) return;
         resetForm();
     };
 
@@ -149,8 +110,7 @@ export default function LoveTracker() {
             newData[selectedDateKey] = newArray;
         }
 
-        setDataStore(newData);
-        await saveToCloud(newData);
+        if (!await saveToCloud(newData)) return;
         if (editingId === id) resetForm();
     };
 
@@ -207,10 +167,10 @@ export default function LoveTracker() {
         };
     };
 
-    const stats = useMemo(() => getStats(), [dataStore]);
+    const stats = getStats();
 
     const getAllPartnersData = () => {
-        const partnersMap = {};
+        const partnersMap = Object.create(null);
         Object.entries(dataStore).forEach(([dateKey, arr]) => {
             arr.forEach((e, idx) => {
                 if (e.partner && e.partner.trim() !== '') {
@@ -244,7 +204,7 @@ export default function LoveTracker() {
         }).sort((a, b) => a.name.localeCompare(b.name));
     };
 
-    const partnersData = useMemo(() => getAllPartnersData(), [dataStore]);
+    const partnersData = getAllPartnersData();
 
     const changeMonth = (offset) => {
         const newDate = new Date(currentDate);
@@ -260,10 +220,12 @@ export default function LoveTracker() {
     };
 
     const exportData = () => {
+        if (!confirm('Il backup contiene dati personali in chiaro. Salvarlo su questo dispositivo?')) return;
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(dataStore)], { type: "application/json" }));
         a.download = "love_backup.json";
         a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
 
     const importData = (e) => {
@@ -272,11 +234,12 @@ export default function LoveTracker() {
         const r = new FileReader();
         r.onload = async (ev) => {
             try {
-                const newData = { ...dataStore, ...JSON.parse(ev.target.result) };
-                await saveToCloud(newData);
+                const entries = normalizeAndMigrateData(JSON.parse(ev.target.result));
+                if (!confirm('I giorni presenti nel backup sostituiranno le voci delle stesse date. Continuare?')) return;
+                const newData = { ...dataStore, ...entries };
+                if (!await saveToCloud(newData)) return;
                 alert("Importato con successo!");
-            } catch (err) {
-                console.error("Import error:", err);
+            } catch {
                 alert("Errore file.");
             }
         };
@@ -323,7 +286,8 @@ export default function LoveTracker() {
         );
     }
 
-    if (loading) return null;
+    if (failed) return <p role="alert">Dati non disponibili. <Link to="/app">Torna alla home</Link></p>;
+    if (revision === null) return <p role="status">Caricamento...</p>;
 
     // Style override for LoveTracker - Rose
     const pageStyle = {
@@ -332,7 +296,7 @@ export default function LoveTracker() {
     };
 
     return (
-        <div className={`min-h-screen p-4 md:p-8 flex flex-col items-center justify-start md:justify-center overflow-y-auto transition-opacity duration-300 ${loading ? 'opacity-0' : 'opacity-100'}`} style={pageStyle}>
+        <div inert={saving} aria-busy={saving} className={`min-h-screen p-4 md:p-8 flex flex-col items-center justify-start md:justify-center overflow-y-auto transition-opacity duration-300 opacity-100`} style={pageStyle}>
 
             <div className="fixed top-6 right-6 z-50 flex gap-2">
                 <Link to="/app" className="btn-secondary rounded-full px-4 py-2 text-xs font-semibold no-underline shadow-lg bg-cardDark hover:bg-white/10">

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { signInWithEmailAndPassword } from 'firebase/auth';
-import { collection, addDoc } from 'firebase/firestore';
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { useAuthGuard } from '../hooks/useAuthGuard';
 
@@ -20,14 +20,31 @@ export default function Home() {
     const navigate = useNavigate();
     const cardRef = useRef(null);
 
-    const { user, loading } = useAuthGuard();
+    const { user } = useAuthGuard();
 
     useEffect(() => {
-        if (user) navigate('/app');
+        if (user) navigate('/app', { replace: true });
     }, [user, navigate]);
 
+    const resetPassword = async () => {
+        if (!email.trim()) return setError("Inserisci la tua email.");
+        setIsSubmitting(true);
+        try {
+            await sendPasswordResetEmail(auth, email.trim());
+        } catch (err) {
+            if (err.code !== 'auth/user-not-found') {
+                setError('Invio non riuscito. Controlla la mail e riprova.');
+                return;
+            }
+        } finally {
+            setIsSubmitting(false);
+        }
+        setError('');
+        alert('Se esiste un account associato, riceverai una mail per reimpostare la password.');
+    };
+
     const handleLogin = async (e) => {
-        e?.preventDefault(); // Handle both button click and form submit
+        e.preventDefault();
         if (!email || !password) return;
 
         setError('');
@@ -37,7 +54,6 @@ export default function Home() {
             await signInWithEmailAndPassword(auth, email, password);
             // Navigation handled by onAuthStateChanged
         } catch (err) {
-            console.error(err);
             setIsSubmitting(false);
 
             if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
@@ -66,23 +82,23 @@ export default function Home() {
                 email: reqEmail,
                 reason: reqReason,
                 status: 'pending',
-                timestamp: new Date()
+                timestamp: serverTimestamp()
             });
 
             alert("Richiesta inviata! L'amministratore valuterà la tua richiesta.");
             setIsModalOpen(false);
             setReqEmail('');
             setReqReason('');
-        } catch (err) {
-            console.error(err);
+        } catch {
             alert("Errore nell'invio della richiesta.");
         } finally {
             setIsReqSubmitting(false);
         }
     };
 
+
     return (
-        <div className={`min-h-screen flex flex-col items-center justify-center p-4 transition-opacity duration-500 ${loading ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+        <div className={`min-h-screen flex flex-col items-center justify-center p-4 transition-opacity duration-500 opacity-100`}>
             <div className="w-full max-w-sm space-y-6">
 
                 <div className="text-center space-y-2">
@@ -94,10 +110,10 @@ export default function Home() {
                 </div>
 
                 <div ref={cardRef} className="bento-card p-8 shadow-2xl">
-                    <form id="loginForm" className="space-y-4" onSubmit={(e) => { e.preventDefault(); handleLogin(); }}>
+                    <form id="loginForm" className="space-y-4" onSubmit={handleLogin}>
 
                         <div className="space-y-1">
-                            <label className="input-label">Email</label>
+                            <label htmlFor="email" className="input-label">Email</label>
                             <input
                                 type="email"
                                 id="email"
@@ -111,7 +127,7 @@ export default function Home() {
                         </div>
 
                         <div className="space-y-1">
-                            <label className="input-label">Password</label>
+                            <label htmlFor="password" className="input-label">Password</label>
                             <input
                                 type="password"
                                 id="password"
@@ -124,20 +140,21 @@ export default function Home() {
                             />
                         </div>
 
-                        <div id="errorMsg" className={`text-danger text-xs text-center min-h-[20px] transition-opacity ${error ? 'opacity-100' : 'opacity-0'}`}>
-                            {error || "Credenziali non valide"}
+                        <div id="errorMsg" role="status" className={`text-danger text-xs text-center min-h-[20px] transition-opacity ${error ? 'opacity-100' : 'opacity-0'}`}>
+                            {error}
                         </div>
 
                         <button
-                            type="button"
+                            type="submit"
                             id="submitBtn"
-                            onClick={handleLogin}
                             disabled={isSubmitting}
                             style={{ opacity: isSubmitting ? 0.7 : 1, pointerEvents: isSubmitting ? 'none' : 'auto' }}
                             className="w-full bg-white hover:bg-gray-200 text-black font-bold py-3 rounded-xl transition-all active:scale-95 shadow-lg shadow-white/5 mt-2"
                         >
                             {isSubmitting ? <span className="animate-pulse">Caricamento...</span> : "Accedi →"}
                         </button>
+                        <button type="button" onClick={resetPassword} disabled={isSubmitting}
+                            className="block mx-auto text-xs hover:underline">Password dimenticata?</button>
                     </form>
 
                     <div className="mt-6 text-center border-t border-white/5 pt-4">
@@ -162,7 +179,7 @@ export default function Home() {
                     <form id="requestForm" className="space-y-3" onSubmit={handleRequestSubmit}>
                         <input
                             type="email"
-                            id="reqEmail"
+                            id="reqEmail" aria-label="Email" maxLength={254}
                             placeholder="La tua email"
                             required
                             value={reqEmail}
@@ -171,7 +188,7 @@ export default function Home() {
                         />
 
                         <textarea
-                            id="reqReason"
+                            id="reqReason" aria-label="Motivazione" maxLength={500}
                             rows="3"
                             placeholder="Motivazione (es. Sono un collega...)"
                             required
