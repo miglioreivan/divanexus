@@ -1,7 +1,13 @@
 {
+    "installCommand": "npm ci && npm install --prefix server --no-audit --no-fund",
+    "functions": {
+        "api/reminder-tick.js": {
+            "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "divanexus-reminders" }]
+        }
+    },
     "rewrites": [
         {
-            "source": "/(.*)",
+            "source": "/((?!api/).*)",
             "destination": "/index.html"
         }
     ]
