@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Heading } from './Widgets';
 import ThemePicker from './ThemePicker';
 import { notify } from './feedback';
-import { activatePush, disablePush, hasPush, pushStatus } from './push';
+import { activatePush, disablePush, hasPush, pushStatus, pushError } from './push';
 import BackupControls from './BackupControls';
 
 export default function Preferences({ user, allowedApps, onRestore }) {
@@ -24,8 +24,8 @@ export default function Preferences({ user, allowedApps, onRestore }) {
             } else {
                 notify('Permesso non concesso. Le notifiche restano disattivate.');
             }
-        } catch {
-            notify('Impossibile aggiornare le notifiche. Verifica la connessione e la configurazione push.');
+        } catch (error) {
+            notify(pushError(error));
         } finally { setBusy(false); }
     }
 
