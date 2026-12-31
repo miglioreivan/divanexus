@@ -1,4 +1,37 @@
 import { directoryAdmin, directoryPage } from '../functions/directory.js';
+import { nextSlot } from '../server/slots.js';
+import { reminderService } from '../functions/reminderService.js';
+
+test('Devices share a delayed tick without any personal data in the queue', () => {
+    assert.deepEqual(nextSlot(300000), { delaySeconds: 300, retentionSeconds: 3600, idempotencyKey: 'tick-600000' });
+    assert.equal(nextSlot(599999).delaySeconds, 1);
+    assert.equal(nextSlot(599999).idempotencyKey, nextSlot(300001).idempotencyKey);
+    assert.notEqual(nextSlot(600000).idempotencyKey, nextSlot(599999).idempotencyKey);
+});
+
+test('Reminder registration enforces permission and owner-only removal', async () => {
+    const docs = new Map();
+    const db = {
+        collection: name => ({ doc: id => name + '/' + id }),
+        runTransaction: fn => fn({
+            get: ref => ({ get: key => docs.get(ref)?.[key] }),
+            set: (ref, data) => docs.set(ref, data),
+            delete: ref => docs.delete(ref)
+        })
+    };
+    const service = reminderService(db, null, { serverTimestamp: Date.now });
+    const call = (uid, enabled) => service.registerDevice({
+        auth: uid && { uid }, data: { enabled, token: 'test-token-for-one-device' }
+    }, Error);
+    await assert.rejects(call(null, true), /unauthenticated/);
+    await assert.rejects(call('owner', true), /permission-denied/);
+    docs.set('users/owner', { allowedApps: ['university'] });
+    assert.deepEqual(await call('owner', true), { enabled: true });
+    await call('other', false);
+    assert.equal(docs.size, 2);
+    await call('owner', false);
+    assert.equal(docs.size, 1);
+});
 import { directoryRows, loadAccounts } from '../src/directory.js';
 import { deadlineSubject, layoutDay, minutes, tint } from '../src/timetable.js';
 import { canSaveDiaryEdit, diaryIndex, filterEntries, updateDiary } from '../src/diary.js';
